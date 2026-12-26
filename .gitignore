@@ -1,0 +1,28 @@
+# Personal data, local bindings, runtime files, and development dependencies
+.DS_Store
+._*
+.env
+.env.*
+.npmrc
+*.key
+*.pem
+*.p12
+*.log
+*.db
+*.db-*
+*.sqlite*
+node_modules/
+coverage/
+work/run/
+work/state/
+work/test-state/
+work/revisions/
+work/qa/
+work/v3/
+*.zip
+!work/site/public/source.zip
+*.zip.sha256
+# Large third-party engines belong in release assets, not in the source history.
+work/engine/*
+!work/engine/来源与构建.md
+!work/engine/NNUE-License.md

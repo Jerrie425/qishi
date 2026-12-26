@@ -1,0 +1,26 @@
+{
+  "name": "xiangqi-friends",
+  "version": "3.0.2",
+  "description": "棋室 · 六种棋的好友对局、沙盘与赛后复盘",
+  "main": "server.mjs",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node server.mjs",
+    "build": "node pack.mjs && esbuild src/main.js --bundle --target=es2020 --format=esm --outfile=public/app.js --minify && esbuild src/club/main.js --bundle --target=es2020 --format=esm --outfile=public/club.js --minify"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "dependencies": {
+    "chess.js": "1.4.0",
+    "elephantops": "^0.1.1",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
