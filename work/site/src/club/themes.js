@@ -4,6 +4,20 @@ import {paced,media} from '../traffic.js'
 // page, panel, text, secondary, highlight, button ink, rim, board A & B,
 // grid, pale piece, dark piece, secondary piece ring / effects.
 const themes={
+ flight:[
+  ['晴空巡航','c3e4ff f6fbff 143759 41617d 105bb1 ffffff 407db5 effbff a6d3f4 467ba8 ffffff 082c54 fc843a','晴空蓝 · 银翼'],
+  ['橙霞之旅','f9ddc9 fff7ed 512c28 805349 9e3724 ffffff b76649 fff4da f4b58a a85c44 fffdf9 582822 e25227','夕阳橙 · 暖金翼'],
+  ['星河远航','101a37 162448 f2f8ff b2cbed 97dcff 001d3d 466c9b 253d70 101e3c 8fb5de efedff 192e57 afa2ff','深蓝星河 · 荧光翼'],
+  ['翡翠群岛','bfedf0 f0fefd 103e41 376969 036d68 ffffff 4d9395 e3fff7 8acccc 267b80 ffffed 053636 f78a38','水绿海岛 · 珠光翼'],
+  ['北境极光','081c2e 0b2a3a eaffff a9d5db 85f6d2 07312a 35868c 184b64 092839 89cfda e3fff9 052432 d5a1ff','极光青 · 冰晶翼']
+ ],
+ estate:[
+  ['翡翠金湾','062b2a 0c3432 fff4d8 bbd6ca f8cf82 322008 9e8858 176056 062f30 eccd85 fff1cf 162e2c fe934d','翡翠绿 · 黄铜复古车'],
+  ['白帆假日','e1f2f6 f9fdfc 1a3b54 4e6a80 106885 ffffff 648ea3 4d97b9 125883 e4d3a9 fffaf1 263345 f07c4a','地中海蓝 · 亮银车'],
+  ['霓虹之城','140d28 261e3b fff7ff cebfde ebc6ff 35124e 816099 583774 21183f f3cafe fdf4ff 231b37 89e4ff','夜紫 · 镀铬车'],
+  ['鎏金水岸','301710 41251a fff1cf eac5a5 f7cb79 371701 a97945 94452a 4a1f13 ffe4a9 fce9c7 462519 f27d42','琥珀棕 · 红铜车'],
+  ['雪湾冬宫','dcebed f5fcff 112f43 3e6173 275e72 ffffff 6b97a4 437087 14384c bce7ff f0fbff 122941 327a93','冰川蓝 · 霜银车']
+ ],
  army:[
   ['长风战旗','151b14 1c2319 f6eed4 c0c6a9 f4c372 2a1c07 95713b 566142 313d2e d8c9a0 ffe6ac 182117 fd6147','铸铜 · 玄铁军牌'],
   ['大漠前哨','2e1f12 362619 fff1d2 e4c699 f7cb7f 38230a 8f5930 aa8758 64452b ffdd9e ffeabb 3a2513 f49c47','沙砾 · 黄铜军牌'],
@@ -41,7 +55,7 @@ const themes={
   ['糖果星环','1d163f 302457 fdf2ff cdb8e6 fbc5f3 42132f a479d0 8e7cc7 423883 e2d1f6 fffeef 322766 f9ad62','银河 · 星云球']
  ]
 }
-const light={army:[2],go:[0,1,2,3],chess:[3],star:[0,1,2]}
+const light={flight:[0,1,3],estate:[1,4],army:[2],go:[0,1,2,3],chess:[3],star:[0,1,2]}
 const vars='base panel ink soft accent on rim top bottom grid ivory ebony alt'.split(' ')
 const store=k=>'club_theme_'+k
 export const index=k=>Math.min(4,Math.max(0,Number(db.getItem(store(k)))||0))|0

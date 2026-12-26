@@ -15,9 +15,9 @@ export function hall(){
  setPage('hall');ui.edit=false;apply('hall');header();title('棋室');saveURL('')
  $('#stage').innerHTML=`<section class="posters" aria-label="选择棋种">${games.map((k,i)=>`
   <button type="button" class="poster p-${k}" data-a="choose" data-v="${k}" aria-label="${names[k]}" style="--i:${i}">
-   <picture><source media="(max-width:760px)" srcset="${artwork}banner-${k}.webp"><img alt="" src="${artwork}cover-${k}.webp" decoding="async" ${artwork.includes('lite')?'fetchpriority="low"':i<2?'fetchpriority="high"':''}></picture>
+   <picture><source media="(max-width:1050px)" srcset="${artwork}banner-${k}.webp"><img alt="" src="${artwork}cover-${k}.webp" decoding="async" ${artwork.includes('lite')?'fetchpriority="low"':i<2?'fetchpriority="high"':''}></picture>
    <span class="posterTrim"></span>
-   <span class="caption"><strong>${names[k]}</strong><span>${icon('users',16)}${k==='star'?'2 / 3 / 4 / 6 人':k==='army'?'2 / 4 人':'双人对弈'}</span></span><i class="enter">${icon('arrow',21)}</i>
+   <span class="caption"><strong>${names[k]}</strong><span>${icon('users',16)}${k==='flight'?'2–4 人':k==='estate'?'2–6 人':k==='star'?'2 / 3 / 4 / 6 人':k==='army'?'2 / 4 人':'双人对弈'}</span></span><i class="enter">${icon('arrow',21)}</i>
   </button>`).join('')}</section>
  <div id="current"></div>
  <div class="hallLinks">
@@ -110,6 +110,8 @@ export function settings(){
  <div class="about">${k!=='hall'?btn('rules','对局规则','flat','help'):''}<a target="_blank" rel="noopener" href="/license.txt">开源许可</a></div>`,'preferences')
 }
 const guides={
+ flight:[['起飞','2 至 4 人，每人四架飞机。默认掷出 6 点可从机库进入起飞坪，也可用来移动在途飞机。起飞不额外前进。没有能动的飞机时自动换人。'],['飞行','点击可用的飞机沿箭头飞行。同色格再跳 4 格，虚线入口能飞跃 12 格。跳到入口就继续飞跃，直接到入口则先飞跃再跳格。'],['撞机与编队','落点上所有敌机返回机库，跳格、飞跃各段的落点都算。飞跃还会击回虚线穿过的敌方跑道上的飞机。叠在一起的己方飞机可单独或一起出发。'],['抵达','掷出 6 点可再掷，连续第三个 6 停飞换人。进入同色终点跑道后必须刚好抵达旗帜，多出的点数向回折返。四架率先到齐获胜。'],['掷骰','点数由房间统一生成，掷骰不可悔棋。沙盘中可指定点数，只在本地试飞。']],
+ estate:[['云湾市','2 至 6 人，默认各有 1500。掷两枚骰子沿箭头前进，每次经过启航领取 200。同点再掷一次，连续三次同点直接送往拘留所。'],['地契与拍卖','停在空地可买入，也可发起公开拍卖。由下一家开始轮流出价，发起人也能参与。退出本次竞拍后不能再出价。最高出价者买入，无人出价则流拍。'],['经营','到对手的地块自动交租。集齐同色街区，未建空地租金翻倍，车站单独计价。掷骰前可在资产中均衡建造，住宅四栋后可升级酒店。点击地图任一格查看规则和费用。'],['现金与交易','建筑按半价卖回。整组清空建筑可按地价一半抵押，赎回需多付 10%。抵押地不收租。每次掷骰前可发三次提案，双方可交换现金和未抵押、整组无建筑的地契。'],['事件与拘留','海风与商讯分别抽牌，各八张，抽完重洗。正常停在拘留所为探访。被送入后可付 50、使用出所卡或尝试掷出同点。第三次失败须交 50，然后按点数行进。掷同点出所不再加掷。'],['结算','欠款时可卖房、抵押筹款或破产。破产时剩余地契转入债权人名下，欠银行则由银行收回。认输与超时归还银行。最后一人胜。限轮局期满按现金、地契原价、建筑原价求和，抵押地折半，同分判和。'],['掷骰','掷骰和抽牌由房间生成，不能撤回或重掷。沙盘可指定点数，复盘保留实际结果。']],
  army:[['布阵','红军先手。四人时红黄结盟、蓝绿结盟，不能攻击对家。每人 25 枚，行营留空，军旗必须放进大本营。炸弹不可在第一排，地雷只能在最后两排。布阵时依次点两个位置互换。'],['行军','公路一步，铁路沿直线或弧线直达，不能越子。工兵在畅通铁路可转弯。行营内的棋子不能被进攻，已进任意大本营的棋子都不能移动。'],['交战','司令、军长、师长、旅长、团长、营长、连长、排长、工兵依次由大到小。大吃小，同级同归于尽。司令阵亡亮军旗。炸弹遇任何子同归于尽。'],['地雷','仅工兵能排雷并存活。炸弹与地雷同时消失，其他棋子碰雷阵亡，地雷留在原位。'],['出局','任一大本营的棋子被消灭或没有合法走法，该军立即出局。四人时对家继续，直到仅剩一队。连续 120 手无交战判和。']],
 
  gobang:[['落子','双方在交叉点放下一枚棋子。无让子时黑方先行。'],['胜负','横、竖、任一斜向先连成五子即胜。自由连五允许超过五子，正好五子模式中长连不算胜。两种均无禁手。'],['让子','黑方在星位预放 1 至 4 子，再由白方行棋。']],

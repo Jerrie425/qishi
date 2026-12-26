@@ -43,7 +43,7 @@ async function room(n,kind,config={}){
 }
 const engine=n=>existsSync('../engine/'+n)
 const xcfg={remove:[],red:{total:120,step:60,inc:2},black:{total:120,step:60,inc:2},hostSide:'red'}
-test('六棋共享房号与身份 · 互斥、接续、密码、观战席、移出与解散',async()=>{
+test('八款共享房号与身份 · 互斥、接续、密码、观战席、移出与解散',async()=>{
  const password='35819823'
  const cfg={...defaults('chess'),watch:true}
  let {room:r}=await request(0,'create',{cfg,...user(0),password})
@@ -229,6 +229,17 @@ test('四人军棋 · 服务器裁判、阵型保密、公开信息、退赛续�
  assert.equal((await request(40,'analysis',{game,ply:0})).values[0].metric,'army')
 })
 
+test('固定公网入口 · 校验实际服务健康状态、打包版本及游戏数量',async()=>{
+ const {chessHealth,isChess}=await import('../funnel.mjs')
+ const {readFileSync}=await import('node:fs')
+ const meta=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'))
+ const health=await (await fetch(url+'/health')).json()
+ assert.equal(health.version,meta.version);assert.equal(health.games,8)
+ assert.equal(chessHealth(health),true)
+ if(process.platform==='darwin')assert.equal(await isChess(url),true)
+ for(const v of ['2.0.0','3.0.2'])assert.equal(chessHealth({...health,version:v}),true)
+ for(const change of [{ok:false},{service:'other'},{version:'1.0.0'},{version:null}])assert.equal(chessHealth({...health,...change}),false)
+})
 test('棋室入口 · 压缩首屏、分段缓存及脚本与本地发布文件一致',async()=>{
  const {createHash}=await import('node:crypto')
  const {readFileSync}=await import('node:fs')
@@ -242,7 +253,7 @@ test('棋室入口 · 压缩首屏、分段缓存及脚本与本地发布文件�
  const boot=page.match(/<script type="module" data-src="\/club.js">([\s\S]+?)<\/script>/)[1]
  const [,manifest,count]=boot.match(/\("\/client\/",(\[\["[a-f0-9]+".*?\]\]),(\d+)\)$/)
  assert.ok(policy.includes("'sha256-"+hash(boot)+"'"))
- assert.equal((page.match(/<button type="button" value="/g)||[]).length,6)
+ assert.equal((page.match(/<button type="button" value="/g)||[]).length,8)
  const chunks=[]
  for(const [id,length] of JSON.parse(manifest)){
   const r=await fetch(url+'/client/'+id,{headers})
@@ -259,5 +270,94 @@ test('棋室入口 · 压缩首屏、分段缓存及脚本与本地发布文件�
  assert.equal(out.subarray(0,split).toString(),canonical('club.css'))
  assert.equal(out.subarray(split).toString(),canonical('club.js'))
  assert.ok(policy.includes("'sha256-"+hash(out.subarray(split))+"'"))
+})
+
+
+test('飞行棋 · 房间独立掷骰、刷新与重启不重掷、私有推演与再战',async()=>{
+ let r=await room(46,'flight',{count:3,launch:4,adv:[1,0,0],clocks:[{total:300,step:60,inc:4}]})
+ const game=r.game,code=r.code
+ const diceMove=(n,a,status=200)=>act(n,r,'move',{move:a},status)
+ await diceMove(46,{op:'roll',dice:[6]},400)
+ await diceMove(46,{op:'roll',card:1},400)
+ await diceMove(47,{op:'roll'},400)
+ await diceMove(46,{op:'fly',plane:2},400)
+ await request(46,'analysis',{game,ply:0},403)
+ const prev=r
+ r=await diceMove(46,{op:'roll'})
+ assert.ok(r.left[0]>302000&&r.left[0]<=304000)
+ assert.ok(r.s.dice[0]>=1&&r.s.dice[0]<=6)
+ await act(46,prev,'move',{move:{op:'roll'}},409)
+ await act(46,r,'undo',{},400)
+ await stop();await start()
+ const rest=await request(46,'join',{code})
+ assert.deepEqual(rest.room.s,r.s)
+ if(r.s.phase==='fly'){
+  r=await diceMove(46,{op:'fly',plane:1})
+  assert.ok(r.left[0]<=304000)
+  r=await act(46,r,'undo');r=await act(48,r,'reply',{accept:true})
+  r=await act(47,r,'reply',{accept:true});assert.deepEqual(r.s,rest.room.s)
+ }
+ r=await act(47,r,'resign')
+ assert.equal(r.status,'playing')
+ r=await act(48,r,'resign')
+ assert.equal(r.status,'ended');assert.equal(r.result.winner,0)
+ const {game:record}=await request(46,'review',{game})
+ assert.deepEqual(record.s,r.s)
+ const line=[{op:'roll',dice:[6]},{op:'fly',plane:1}]
+ const {branch}=await request(46,'saveLine',{game,ply:0,line})
+ assert.deepEqual((await request(47,'review',{game})).branches,{})
+ const {evaluation}=await request(46,'analysis',{game,ply:0,branch,mode:'deep'})
+ assert.equal(evaluation.metric,'travel')
+ await request(46,'saveLine',{game,ply:r.moves.length,line},400)
+ for(const i of [46,47,48])r=await act(i,r,'again')
+ assert.equal(r.status,'waiting');assert.equal(r.cfg.adv[1],1);assert.equal(r.s.rolls,0)
+ await act(46,r,'leave')
+})
+test('大富翁 · 五人实战、重载一致、竞拍退出、资产与终局复盘',async()=>{
+ let r=await room(50,'estate',{count:5,cash:2000,rounds:20})
+ const game=r.game
+ const diceMove=(m,status)=>act(50+r.s.turn,r,'move',{move:m},status)
+ await diceMove({op:'roll',dice:[5,5]},400)
+ await diceMove({op:'roll',card:0},400)
+ await diceMove({op:'propose',other:1,give:2,want:-1,amount:-100},400)
+ await diceMove({op:'buy'},400)
+ for(let i=0;i<8;i++){
+  const p=50+r.s.turn
+  r=await diceMove({op:'roll'})
+  await act(p,r,'undo',{},400)
+  const reload=await request(p,'sync',{code:r.code})
+  assert.deepEqual(reload.room.s,r.s)
+  if(r.s.phase==='buy'){
+   r=await diceMove({op:'auction'})
+   const high=r.s.turn
+   r=await diceMove({op:'bid',price:1})
+   await diceMove({op:'bid',price:1},400)
+   while(r.s.phase==='auction')r=await diceMove({op:'fold'})
+   assert.ok(r.s.owner.includes(high))
+   break
+  }
+ }
+ for(const i of [51,52,53,54])r=await act(i,r,'resign')
+ assert.equal(r.status,'ended');assert.equal(r.result.winner,0)
+ const {game:record}=await request(52,'review',{game})
+ assert.deepEqual(record.moves,r.moves)
+ const {values}=await request(50,'analysis',{game,ply:0,more:r.moves.map((_,j)=>j+1)})
+ assert.equal(values[0].metric,'travel')
+ assert.equal(values[r.moves.length].metric,'result')
+ await request(59,'review',{game},403)
+ const line=[{op:'roll',dice:[2,3]},{op:'buy'}]
+ const v=await request(50,'saveLine',{game,ply:0,line})
+ assert.deepEqual(v.branches[0].line,line)
+})
+test('飞行棋与大富翁 · 限步超时仅淘汰当事人',async()=>{
+ const clocks=[{total:0,step:1,inc:0}]
+ const first=await room(56,'flight',{count:3,clocks})
+ const second=await room(59,'estate',{count:3,clocks})
+ await delay(1230)
+ for(const [p,source] of [[56,first],[59,second]]){
+  const {room:r}=await request(p+1,'sync',{code:source.code})
+  assert.deepEqual(r.s.out,[0]);assert.equal(r.status,'playing');assert.equal(r.s.turn,1)
+  assert.equal((await act(p+2,r,'resign')).result.winner,1)
+ }
 })
 

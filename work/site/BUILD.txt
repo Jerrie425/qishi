@@ -1,4 +1,4 @@
-棋室 3.0.2
+棋室 4.0.0
 Use Node.js 24+ with npm. From this directory run
     npm ci
     npx --no-install esbuild src/main.js --bundle --target=es2020 --format=esm --outfile=public/app.js --minify

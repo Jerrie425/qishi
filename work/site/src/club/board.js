@@ -116,7 +116,10 @@ export function destinations(s,from,manual=false,route=[]){
  if(s.kind!=='star')return []
  return manual?(route.length>1?jumps(s,from,route.at(-1)).filter(t=>!route.includes(t)):[...steps(s,from),...jumps(s,from)]):[...paths(s,from).keys()]
 }
+import {travelBoard} from './travel-view.js'
+import {isDice} from './dice.js'
 export function board(s,o={}){
+ if(isDice(s.kind))return travelBoard(s,o)
  if(s.kind==='army')return armyBoard(s,o)
  const {flip=false,seat=0,selected=-1,last=null,route=[],manual=false,score=null,edit=false,read=false,mark=-1,lines=[],cfg}=o
  const u=unit(s),at=i=>xy(s,i,flip,seat),star=s.kind==='star',west=s.kind==='chess'

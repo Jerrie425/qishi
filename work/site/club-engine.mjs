@@ -143,8 +143,11 @@ async function analyzeGo(s,history,moves,deep){
  })
  return {source:'KataGo',metric:'points',...result}
 }
+import {isDice} from './src/club/dice.js'
+import {analyzeTravel} from './club-dice.mjs'
 export async function inspectPosition(history,moves,deep=false){
  const s=history.at(-1),mode=deep?'deep':'quick'
+ if(isDice(s.kind))return analyzeTravel(s,deep)
  if(s.kind==='army')return armyAnalysis(s,deep)
  if(s.kind==='star')return raceAnalysis(s,deep)
  if(s.kind==='chess'){

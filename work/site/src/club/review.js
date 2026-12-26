@@ -10,7 +10,7 @@ import {stopRoom,scoring} from './room.js'
 import {moveFx,finale,clearEnd,atmosphere} from './motion.js'
 import {openSand,closeSand} from './sandbox.js'
 const titlePV=t=>t?.pv?.map(m=>m.note).join(' → ')||''
-const engineNames={gobang:'Rapfi',go:'KataGo',chess:'Stockfish 19',star:'星阵路线评估',army:'军棋战术评估'}
+const engineNames={flight:'航线评估',estate:'云湾资产评估',gobang:'Rapfi',go:'KataGo',chess:'Stockfish 19',star:'星阵路线评估',army:'军棋战术评估'}
 const acyclic=()=>ui.review
 const num=x=>Math.round(x*10)/10
 function current(v){return {...v.data.quick,...v.data.deep}}
@@ -69,7 +69,8 @@ function navigation(v){
  ${tool('next','go','下一步',disabled(v.i===n))}${tool('end','end','终局',disabled(v.i===n))}
  ${btn('sand','沙盘','compact','sand',disabled(isFinal(v)))} </div>`
 }
-const isFinal=v=>v.states[v.i].scoring||v.i===v.states.length-1&&(v.game.result.lines||v.game.result.winners||['逼和','五次重复','75 回合规则','满盘和棋','子力不足'].includes(v.game.result.reason))
+import {isDice} from './dice.js'
+const isFinal=v=>v.states[v.i].scoring||v.i===v.states.length-1&&(isDice(v.game.cfg.kind)||v.game.result.lines||v.game.result.winners||['逼和','五次重复','75 回合规则','满盘和棋','子力不足'].includes(v.game.result.reason))
 function renderBoard(){
  const v=ui.review,g=v.game,s=v.states[v.i],final=v.i===g.moves.length
  const state=v.dark?maskArmy(s,g.me):s
@@ -77,7 +78,7 @@ function renderBoard(){
  const last=g.moves[v.i-1]
  $('#reviewCenter').innerHTML=`<div class="boardTop">
  <b class="turnText">${!v.i&&!final?'开局':final?verdict(g)+' · '+g.result.reason:side(g.cfg,last.p)+'　'+esc(last.note)+' '+esc(last.call||'')}</b>
- <div>${g.cfg.kind==='army'?btn('dark',v.dark?'看明棋':'看暗棋','flat compact','eye'):''}${s.kind==='army'&&s.players===4?tool('reviewZoom',v.zoom?'reset':'search',v.zoom?'还原棋盘':'放大棋盘'):''}${g.result.call?tool('showEnd','crown','重播终局'):''}${tool('flip','flip','翻转棋盘')}</div></div>
+ <div>${s.kind==='estate'?btn('tripAssets','资产','compact flat','',val(g.me)):''}${g.cfg.kind==='army'?btn('dark',v.dark?'看明棋':'看暗棋','flat compact','eye'):''}${(s.kind==='army'&&s.players===4||isDice(s.kind))?tool('reviewZoom',v.zoom?'reset':'search',v.zoom?'还原棋盘':'放大棋盘'):''}${g.result.call?tool('showEnd','crown','重播终局'):''}${tool('flip','flip','翻转棋盘')}</div></div>
  <div id="reviewBoard" class="boardPortal ${v.zoom?'zoom':''}">${board(state,{last,flip:ui.flip,cfg:g.cfg,seat:g.me,read:true,lines:final?g.result.lines:null,score:s.scoring?g.result.details||area(s):null})}</div>
  ${navigation(v)}`
  restore()
@@ -115,6 +116,7 @@ export function showReview(){
 }
 function metric(q,p=0){
  if(!q||q.metric==='result')return null
+ if(q.metric==='travel')return q.series[p]?.progress??null
  if(q.metric==='race')return q.race[p]?.progress??null
  if(q.score==null)return null
  const scale={cp:460,five:950,points:15,army:24}[q.metric]
@@ -124,6 +126,7 @@ function scoreLabel(q,v){
  const sides=v.game.cfg
  if(!q)return '尚未分析'
  if(q.metric==='result')return q.result.reason
+ if(q.metric==='travel')return q.headline
  if(q.metric==='race')return '入营进度'
  if(q.metric==='army'&&sides.count===4)return !q.score?'双方子力接近':(q.score>0?'红黄':'蓝绿')+'多 '+num(Math.abs(q.score))+' 子力分'
  const strong=side(sides,q.score>0?0:1)
@@ -139,6 +142,19 @@ function annotate(v,i){
  const m=v.game.moves[i-1],prev=value(v,i-1),q=value(v,i)
  if(!i||!m||m.op==='retire'||!prev)return
  const matched=prev.pv?.length&&shorthand(m)===shorthand(prev.pv[0])
+ if(prev.metric==='travel'){
+  const plane=v.game.cfg.kind==='flight',change=plane?m.hits?.length||0:m.rent||0
+  if(m.op==='roll')return {drop:change?Math.max(8,change*.19):0,label:change?'付租':m.deck?'事件':'掷骰',cl:change?'risk':'',text:'记录实际点数和落点，随机结果不评好坏。'}
+  if(plane&&m.op==='fly'){
+   const diff=prev.scores?.find(a=>a.plane===m.plane&&a.group===!!m.group)?.diff
+   if(change)return {drop:change*16,label:'撞机',cl:'good',text:'这一步击回 '+change+' 架对手机，改变了机队进度。'}
+   if(diff!=null)return {drop:diff,label:diff===0?'优选':diff>8?'有差距':'接近',cl:diff>8?'risk':'good',text:diff?'参考路线综合推进、抵达与撞机得分高 '+diff+'，可在前一手对比。':'按当时已知点数，这条路线的综合得分最高。'}
+  }
+  if(m.op==='bankrupt')return {drop:60,label:'破产',cl:'bad',text:'现金不足清偿欠款，本席退出。'}
+  if(matched)return {drop:0,label:'参考',cl:'good',text:'与当前的预算及路线估算一致。'}
+  if(m.call==='集齐街区'||m.call==='酒店落成')return {drop:18,label:m.call,cl:'good',text:'此后街区租金结构发生变化。'}
+  return
+ }
  if(matched)return {drop:0,label:'首选',cl:'good',text:'与当前分析的首选一致。'}
  let loss
  if(prev.metric==='race'){
@@ -164,7 +180,7 @@ function graph(v){
  const k=ui.kind
  let curves=''
  const colors=['#ec914c','#478cde','#a2c94c','#5ec8c2','#da85c2','#e1bf58']
- for(let p=0;p<(k==='star'?v.game.cfg.count:1);p++){
+ for(let p=0;p<(k==='star'||isDice(k)?v.game.cfg.count:1);p++){
   let chain='',prev=false,dots=''
   for(let i=0;i<=n;i++){
    const q=value(v,i),score=metric(q,p)
@@ -174,17 +190,17 @@ function graph(v){
    if(!prev)dots+=`<circle cx="${x}" cy="${y}" r="2.4"/>`
    prev=true
   }
-  curves+=`<g style="color:${k==='star'?pipColor(v,p):'var(--accent)'}"><path d="${chain}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><g fill="currentColor">${dots}</g></g>`
+  curves+=`<g style="color:${k==='star'||isDice(k)?pipColor(v,p):'var(--accent)'}"><path d="${chain}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><g fill="currentColor">${dots}</g></g>`
  }
- return `<div class="trend"><small>${k==='star'?'各席入营进度':k==='army'&&v.game.cfg.count===4?'上方红黄 · 下方蓝绿 · 子力':'上方'+side(v.game.cfg,0)+' · 下方'+side(v.game.cfg,1)+' · 形势'}</small><svg role="img" aria-label="分析趋势" id="trend" viewBox="0 0 300 88"><path d="M6 44H294" opacity=".27" stroke="currentColor" stroke-dasharray="4 4"/>${curves}<path d="M${6+v.i*288/n} 4V84" stroke="currentColor" opacity=".7" stroke-width="1.5"/></svg></div>`
+ return `<div class="trend"><small>${k==='flight'?'各机队完成进度':k==='estate'?'各席净资产占比':k==='star'?'各席入营进度':k==='army'&&v.game.cfg.count===4?'上方红黄 · 下方蓝绿 · 子力':'上方'+side(v.game.cfg,0)+' · 下方'+side(v.game.cfg,1)+' · 形势'}</small><svg role="img" aria-label="分析趋势" id="trend" viewBox="0 0 300 88"><path d="M6 44H294" opacity=".27" stroke="currentColor" stroke-dasharray="4 4"/>${curves}<path d="M${6+v.i*288/n} 4V84" stroke="currentColor" opacity=".7" stroke-width="1.5"/></svg></div>`
 }
 import {tint as pipShade} from './rules.js'
 const pipColor=(v,p)=>pipShade(v.game.cfg,p)
 function details(q,v,branch=''){
  if(!q)return ''
  const cfg=v.game.cfg
- const partial=q.metric==='race'?q.race.map((p,i)=>p?`<div class="progressLine">${label(cfg,i)}<span>${p.entered} 入营 · 余 ${p.left} 格</span></div>`:'').join(''):''
- const note=q.metric==='race'?'按不同目标孔配对估计余程，连跳可跨越多格。':q.metric==='army'?'全明棋复盘，按子力、工兵、营地防守和反击路线估算。':q.metric==='points'?'黑方胜率约 '+q.win+'% · '+q.depth+' 次访问':q.depth?'搜索深度 '+q.depth:''
+ const partial=q.metric==='travel'?q.series.map((p,i)=>p?`<div class="progressLine">${label(cfg,i)}<span>${p.caption}</span></div>`:'').join(''):q.metric==='race'?q.race.map((p,i)=>p?`<div class="progressLine">${label(cfg,i)}<span>${p.entered} 入营 · 余 ${p.left} 格</span></div>`:'').join(''):''
+ const note=q.metric==='travel'?esc(q.explanation):q.metric==='race'?'按不同目标孔配对估计余程，连跳可跨越多格。':q.metric==='army'?'全明棋复盘，按子力、工兵、营地防守和反击路线估算。':q.metric==='points'?'黑方胜率约 '+q.win+'% · '+q.depth+' 次访问':q.depth?'搜索深度 '+q.depth:''
  return `<div class="evaluation">
   <small>${esc(q.source)}${q.mode?' · '+(q.mode==='deep'?'深入':'快速'):''}</small>
   <h3>${esc(scoreLabel(q,v))}</h3>
@@ -211,7 +227,7 @@ function analysisView(v){
  return `<div class="analysisContent">
   ${g.result.details&&v.i===n-1?scoring(g.s,g.result.details):''}
   ${q?details(q,v):`<div class="unknown"><strong>${engineNames[g.cfg.kind]}</strong>
-    <p>${running?'正在评估棋局…':g.cfg.kind==='army'?'结束后按完整布阵分析，比较子力与攻守路线。':g.cfg.kind==='star'?'比较连跳路线、落后弹珠与各席剩余距离。':'评估本手局势，查看参考走法和全局转折。'}</p></div>`}
+    <p>${running?'正在评估棋局…':g.cfg.kind==='flight'?'按已知点数比较起飞、推进、击回与反击风险。':g.cfg.kind==='estate'?'比较每席净资产、租金风险和地块预算。':g.cfg.kind==='army'?'结束后按完整布阵分析，比较子力与攻守路线。':g.cfg.kind==='star'?'比较连跳路线、落后弹珠与各席剩余距离。':'评估本手局势，查看参考走法和全局转折。'}</p></div>`}
   ${rated?`<div class="rating"><b class="${rated.cl}">${rated.label}</b>${rated.text}${rated.drop>=8?btn('jump','回看前一手','flat compact','prev',val(v.i-1)):''}</div>`:''}
   <div class="evalTools">
   ${btn('quick','分析当前','primary compact','bars',disabled(running))}${btn('deep','深入分析','compact','search',disabled(running))}
@@ -255,7 +271,7 @@ async function analyze(mode,branch=null){
   const data=v.data[deep?'deep':'quick']
   const q=[...new Set(plan)].filter(i=>deep?!data[i]:!value(v,i))
   while(q.length&&!ctrl.signal.aborted){
-   const [ply,...more]=q.splice(0,deep||v.game.cfg.kind==='go'?2:5)
+   const [ply,...more]=q.splice(0,isDice(v.game.cfg.kind)?60:deep||v.game.cfg.kind==='go'?2:5)
    const {values}=await api('analysis',{game:v.game.game,mode:deep?'deep':'quick',ply,more},ctrl.signal)
    if(v!==ui.review||ctrl.signal.aborted)return
    Object.assign(data,values)
@@ -288,6 +304,8 @@ function asFile(g){
   return ['sgf','(;GM[1]FF[4]CA[UTF-8]RU[Chinese]SZ['+n+']KM['+komi+']PB['+clean(g.players[0].name)+']PW['+clean(g.players[1].name)+']DT['+date(g.ended)+']RE['+end+']'+placed+body+')']
  }
  const lines=[names[k]+'　'+date(g.ended,true),summary(g.cfg),...g.players.map((p,i)=>side(g.cfg,i)+' '+p.name),verdict(g)+' '+g.result.reason,'']
+ if(k==='flight')for(let p=0;p<g.cfg.count;p++)lines.push(side(g.cfg,p)+' · 已抵达 '+g.s.b.slice(p*4,p*4+4).filter(i=>i===56).length+' 架')
+ if(k==='estate')for(let p=0;p<g.cfg.count;p++)lines.push(side(g.cfg,p)+' · 现金 '+g.s.cash[p]+' · '+(g.s.out.includes(p)?'出局':'地契 '+g.s.owner.filter(i=>i===p).length+' 份'))
  if(k==='army')for(const [p,arr] of g.cfg.layouts.entries())lines.push(side(g.cfg,p)+' · 从前线开始的六排',...Array.from({length:6},(_,i)=>arr.slice(i*5,i*5+5).map(t=>ranks[t]||'空位').join('　')))
  if(k==='gobang'&&g.cfg.hc)lines.push('预放黑子 '+rebuild(g.cfg,[])[0].b.flatMap((v,i)=>v?[coord(i,g.cfg.n)]:[]).join(' '))
  lines.push(...g.moves.map((m,j)=>(j+1)+'　'+side(g.cfg,m.p)+'　'+(k==='star'&&m.path?m.path.map(labelStar).join(' → '):m.note)+'　'+(m.call||'')))

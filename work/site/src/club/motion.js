@@ -1,6 +1,8 @@
 import {$,ui,prefs,sound,silence,icon,esc,arm,prepare} from './shared.js'
 import {primedFor,endSounds} from '../audio.js'
 import {palette} from './themes.js'
+import {isDice} from './dice.js'
+import {travelImpact} from './travel-motion.js'
 import {xy,unit} from './board.js'
 import {badge} from './army-view.js'
 import {figure} from './figures.js'
@@ -10,6 +12,8 @@ const PI=Math.PI,TAU=PI*2
 const rand=(a,b)=>a+Math.random()*(b-a)
 const envelope=x=>Math.max(0,Math.min(x,1))
 const modes={
+ flight:['#3daefe','#fffce5','#ff4b30','dart'],
+ estate:['#f8cb63','#fff9de','#35ffc1','stamp'],
  gobang:['#36e8ff','#e1fcff','#ff6933','shot'],
  go:['#ffe9b6','#fff8e4','#fb7743','water'],
  chess:['#f8cb70','#fff8df','#ed692b','sword'],
@@ -160,6 +164,7 @@ const inBoard=(board,i)=>board.querySelector('.cell[data-i="'+i+'"] .piece')
 const delay=(el,fn,ms)=>setTimeout(()=>{if(el?.isConnected)fn()},ms)
 export function moveFx(board,s,before,m,opt={}){
  if(!board||!m)return 0
+ if(isDice(s.kind))return travelImpact(board,s,before,m,opt,{splinter,vibe,tone,lite:light(),off:prefs.fx==='off'||reduced.matches})
  const {seat=0,flip=false,ending=false,quiet=false}=opt
  const k=s.kind,lite=light(),off=prefs.fx==='off'||reduced.matches
  const route=m.path||[m.from,m.to].filter(x=>x!=null)
@@ -239,10 +244,12 @@ export function clearEnd(hush=false){
  run++;clearTimeout(finishAt);cancelAnimationFrame(frame);$('#endFx').replaceChildren()
  if(hush)silence()
 }
-export const examples={chess:'骑士将杀',gobang:'五子连珠',go:'山河定局',star:'飞星入营',army:'攻破大本营'}
+export const examples={flight:'全队凯旋',estate:'独占云湾',chess:'骑士将杀',gobang:'五子连珠',go:'山河定局',star:'飞星入营',army:'攻破大本营'}
 const badgeSVG=k=>{
  const crown='M-66 16L-81 -57L-42 -23L-24 -72L0 -26L24 -72L42 -23L81 -57L66 16Z M-62 30H62 M-57 43H57 M0 -58V-103 M-17 -86H17'
  const nodes=Array.from({length:5},(_,i)=>`<circle cx="${(i-2)*40}" cy="${(i-2)*-17}" r="14"/>`).join('')
+ if(k==='flight')return '<g transform="translate(0 -29) rotate(24)"><path d="M0-81Q13-79 13-27L85 10V25L11 12L8 52L34 73V81L0 73L-34 81V73L-8 52L-11 12L-85 25V10L-85-1L-13-27Q-13-79 0-81Z"/></g><path d="M-91 32L-75 0M-81 41L-65 9M-65 45L-49 14"/>'
+ if(k==='estate')return '<path d="M-93 47H93M-81 33V-25H-45V33M-35 33V-63H-18V-81H18V-63H35V33M44 33V-26H80V33M0-81V-106M-12 33V-51M12 33V-51M-63 25V-9M62 25V-9M-64 61H64"/>'
  if(k==='gobang')return `<g transform="translate(0 -20)">${nodes}<path d="M-113 48L113 -48M-119 54L-84 54M119 -54H84"/></g>`
  if(k==='go')return '<g transform="translate(0 -28)"><path d="M68 -20A71 71 0 1 0 67 22M76 -13A76 76 0 1 0 64 42" stroke-width="2"/><circle fill="#131619" cx="-20" cy="12" r="30"/><circle fill="#fff6da" cx="21" cy="-12" r="29"/></g>'
  if(k==='star')return '<path d="M0 -105L23 -62H74L49 -19L74 23H24L0 67L-23 23H-74L-49 -19L-74 -62H-24Z" transform="translate(0 -9)"/><circle cy="-27" r="26"/>'

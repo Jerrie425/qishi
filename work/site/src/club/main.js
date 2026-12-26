@@ -1,3 +1,4 @@
+import {travelAction} from './travel-controls.js'
 import {$,$$,ui,btn,tool,val,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs,save,silence,mute,copy,generate,games,getName,myIcon} from './shared.js'
 import {apply,themeName,themeList} from './themes.js'
 import {header,hall,fetchHome,showActive,withName,profile,nameDialog,submitName,issue,redeem,enterCode,joinDialog,settings,guide,historyPage,showRecords} from './lobby.js'
@@ -145,7 +146,7 @@ async function handle(a,x,el){
  if(a==='mute'||a==='soundOn'){mute();header();if(ui.modal==='settings')settings();return}
  if(a==='power'){prefs.fx=x;save();document.body.dataset.fx=x;atmosphere();settings();return}
  if(a==='demo'){
-  const name={army:'红军',chess:'白方',go:'黑方',gobang:'黑方',star:'珊瑚红'}[ui.kind]
+  const name={flight:'赤红队',estate:'赤红车',army:'红军',chess:'白方',go:'黑方',gobang:'黑方',star:'珊瑚红'}[ui.kind]
   return finale(ui.kind,{winner:0,call:examples[ui.kind]},name+'胜',true)
  }
  if(a==='full'){
@@ -158,6 +159,7 @@ async function handle(a,x,el){
   if(r){ui.edit=false;enterRoom(r);window.scrollTo(0,0)}
   return
  }
+ if(a.startsWith('trip'))return travelAction(a,x,put)
  if(a==='cell')return pick(+el.dataset.i,el)
  if(a==='promote'){
   const m=ui.promotion

@@ -1,4 +1,6 @@
-import {atlas} from './atlas.js'
+import {atlas as classic} from './atlas.js'
+import {atlas as travel} from './travel-atlas.js'
+const atlas={...classic,...travel}
 import {mini} from './mini.js'
 import {media,paced} from '../traffic.js'
 
@@ -14,7 +16,8 @@ for(const [id,{w,h,boxes}] of Object.entries(atlas)){
  const ready='html.art-'+id
  for(const [i,[x,y,bw,bh]] of boxes.entries()){
   let sel
-  if(material==='stones')sel=ready+' .'+(i<2?'gobang':'go')+' .disc-'+i%2
+  if(material==='racers'||material==='motors')sel=ready+' .'+material+'-'+i
+  else if(material==='stones')sel=ready+' .'+(i<2?'gobang':'go')+' .disc-'+i%2
   else if(material==='marbles')sel=ready+' .star .ball-'+i
   else if(material==='military')sel=ready+' .army .troop.army-'+i
   else{
@@ -53,7 +56,7 @@ function fetchSheet(id){
  },1).catch(()=>cached.delete(id))
 }
 export function primeFigures(kind,i){
- wanted=kind==='chess'?['ivory'+(i||''),'ebony'+(i||'')]:
+ wanted=kind==='flight'?['racers']:kind==='estate'?['motors']:kind==='chess'?['ivory'+(i||''),'ebony'+(i||'')]:
   kind==='go'||kind==='gobang'?['stones']:kind==='star'?['marbles']:kind==='army'?['military']:[]
  wanted.forEach(fetchSheet);reveal()
 }

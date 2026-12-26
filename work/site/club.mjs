@@ -1,3 +1,4 @@
+import {isDice,retireDice,playDice,canRetract} from './src/club/dice.js'
 import {layoutFor,maskArmy,armyStart,retireArmy,validateLayout} from './src/club/army.js'
 import {didWin} from './src/club/rules.js'
 import {randomUUID,randomInt,createHash} from 'node:crypto'
@@ -91,12 +92,16 @@ export function createClub(ctx){
   r.moves.push({...step.m,at:t,left:[...r.left]})
   r.s=step.s;r.offer=null
   r.keys.push(key(r.s))
-  if(step.m.op!=='retire'||old===step.m.p)r.since=t
+  if(step.m.op!=='retire'||old===step.m.p||r.s.turn!==old)r.since=t
   if(step.result)end(r,step.result)
   else if(r.moves.length>=2000)end(r,{winner:-1,reason:'达到房间 2000 手上限'})
  }
  function eliminate(r,p,reason,t){
-  if(r.cfg.kind==='army')apply(r,retireArmy(r.s,p,reason),t)
+  if(isDice(r.cfg.kind)){
+   const change=retireDice(r.s,p,reason)
+   if(p!==r.s.turn&&(change.s.turn!==r.s.turn||change.result))elapsed(r,t)
+   apply(r,change,t)
+  }else if(r.cfg.kind==='army')apply(r,retireArmy(r.s,p,reason),t)
   else if(r.cfg.kind==='star')apply(r,retire(r.s,p,reason),t)
   else end(r,reason==='超时'?timeout(r.s):{winner:1-p,reason})
  }
@@ -201,13 +206,13 @@ export function createClub(ctx){
   requireOk(!protectedSeat(r.s,p),'你已退出本局',403)
   const t=now()
   if(op==='resign'){
-   if(p===r.s.turn||!['army','star'].includes(r.cfg.kind))elapsed(r,t)
+   if(p===r.s.turn||!['army','star','flight','estate'].includes(r.cfg.kind))elapsed(r,t)
    return eliminate(r,p,'认输',t)
   }
   if(op==='offline'){
    const q=r.s.scoring?1-p:r.s.turn,clock=r.cfg.clocks[q]
    requireOk(p!==q&&(r.s.scoring||(!clock.total&&!clock.step))&&connection(r,r.players[q]).until<=t,'棋友还有时间返回')
-   if(['army','star'].includes(r.cfg.kind)&&r.cfg.count>2)eliminate(r,q,'离线退出',t)
+   if(['army','star','flight','estate'].includes(r.cfg.kind)&&r.cfg.count>2)eliminate(r,q,'离线退出',t)
    else end(r,{winner:-1,reason:'断线和棋'})
    return
   }
@@ -226,9 +231,10 @@ export function createClub(ctx){
   }
   if(op==='move'){
    requireOk(r.s.turn===p,'还没轮到你')
-   const change=rules(()=>play(r.s,a.move,r.keys))
+   const random=isDice(r.cfg.kind)
+   const change=rules(()=>random?playDice(r.s,a.move,randomInt):play(r.s,a.move,r.keys))
    elapsed(r,t)
-   if(r.left[p]!=null)r.left[p]+=r.cfg.clocks[p].inc*1000
+   if(r.left[p]!=null&&(!random||change.m.op==='roll'))r.left[p]+=r.cfg.clocks[p].inc*1000
    apply(r,change,t)
   }else if(op==='claim'){
    requireOk(r.s.kind==='chess'&&r.s.turn===p,'当前不能申请和棋')
@@ -238,6 +244,7 @@ export function createClub(ctx){
   }else if(['undo','draw'].includes(op)){
    requireOk(!r.offer,'还有待处理的请求')
    const j=r.moves.findLastIndex(m=>m.p===p)
+   if(op==='undo'&&isDice(r.s.kind))requireOk(canRetract(r.moves,p),'掷骰、抽卡和离场不可撤回')
    if(op==='undo')requireOk(j>=0&&!r.moves.slice(j).some(m=>m.op==='retire'),'还没有可以撤回的着法')
    r.offer={kind:op,from:p,yes:[p],count:op==='undo'?r.moves.length-j:0}
   }else if(op==='reply'&&r.offer){
@@ -363,7 +370,7 @@ export function createClub(ctx){
    else sql('UPDATE club_lines SET label=? WHERE owner=? AND game=? AND ply=? AND branch=?').run(ctx.lineLabel(a.label,v.label),id,game,i,v.id)
    return {branches:variations(id,game,i)}
   }
-  const history=rebuild(g.cfg,g.moves),isFinal=ply=>ply===g.moves.length&&(g.result.lines||g.result.details||g.result.winners||['逼和','子力不足','五次重复','75 回合规则','满盘和棋'].includes(g.result.reason))
+  const history=rebuild(g.cfg,g.moves),isFinal=ply=>ply===g.moves.length&&(isDice(g.cfg.kind)||g.result.lines||g.result.details||g.result.winners||['逼和','子力不足','五次重复','75 回合规则','满盘和棋'].includes(g.result.reason))
   if(op==='saveLine'){
    requireOk(Array.isArray(a.line)&&a.line.length>0&&a.line.length<=120&&!isFinal(i),'请从可行棋的局面保存 1 至 120 手')
    const m=[]
@@ -380,13 +387,14 @@ export function createClub(ctx){
    const h=history.slice(0,ply+1),moves=g.moves.slice(0,ply)
    const final=variation?variationMoves(h,moves,variation):isFinal(ply)?g.result:null
    if(final||h.at(-1).scoring)return {source:'终局',metric:'result',result:final||{winner:-1,reason:'等待数子'},pv:[]}
+   if(isDice(g.cfg.kind))return inspectPosition(h,moves,deep)
    return calculate(h,moves,deep)
   }
   if(a.branch!=null){
    requireOk(v,'请先保存分支')
    return {evaluation:await value(i,v.line)}
   }
-  const indexes=[...new Set([i,...(Array.isArray(a.more)?a.more.slice(0,deep||g.cfg.kind==='go'?1:4):[])])]
+  const indexes=[...new Set([i,...(Array.isArray(a.more)?a.more.slice(0,isDice(g.cfg.kind)?59:deep||g.cfg.kind==='go'?1:4):[])])]
   requireOk(indexes.every(ply=>validIndex(ply,history.length)),'步数超出棋谱')
   const values={}
   for(const n of indexes)values[n]=await value(n)

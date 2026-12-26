@@ -29,7 +29,7 @@ if ! loadedService "$web";then
 fi
 for k in {1..15};do if webReady; then break;fi;sleep 1;done
 if ! webReady; then echo '棋室尚未就绪，请检查 work/run/server.err。';exit 1;fi
-echo '棋室 · 六棋合集'
+echo '棋室 · 八款桌游'
 echo "本机入口  $localurl/"
 wifi=$(ipconfig getifaddr en0 2>/dev/null || true)
 if [[ -n "$wifi" ]]; then echo "同一局域网  http://$wifi:8319/";fi

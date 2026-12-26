@@ -854,3 +854,211 @@ html:not(.art-stones) .gobang .disc::before{inset:1%;border:0;box-shadow:inset 0
 html:not(.art-stones) .gobang .disc-0{background:radial-gradient(circle at 54% 36%,#000113,#021022 47%,color-mix(in srgb,var(--accent),#021128 73%))}
 html:not(.art-stones) .gobang .disc-1{background:radial-gradient(circle at 45% 44%,#fff,#d5e0ee 54%,color-mix(in srgb,var(--alt),white 33%))}
 
+
+/* Eight game gallery. Tall illustrated leaves on wide screens, landscape
+   paintings at tablet and phone sizes. */
+@media(min-width:1051px){
+ .posters{gap:clamp(8px,.86vw,17px);height:clamp(318px,min(59svh,32vw),635px)}
+ .caption{gap:8px;bottom:clamp(25px,3.8svh,42px)}
+ .caption strong{font-size:clamp(21px,1.98vw,38px);letter-spacing:.055em;padding-left:.055em}
+ .caption>span{font-size:clamp(11px,.91vw,16px);gap:4px;letter-spacing:0}
+ .caption>span svg{width:1.04em}
+ .enter{bottom:11px}
+ [data-page=hall] #head{height:clamp(80px,16svh,170px)}
+}
+@media(min-width:761px) and (max-width:1050px){
+ .posters{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:1fr 1fr;height:clamp(380px,min(62svh,68vw),655px);gap:14px}
+ .poster:before{background:linear-gradient(0deg,#070e10f7,#08121abb 24%,transparent 65%)}
+ .caption{bottom:21px;gap:4px}
+ .caption strong{font-size:clamp(22px,2.7vw,32px)}
+ .enter{inset:auto 10px 20px auto}
+}
+@media(max-width:760px){
+ .posters{grid-template-rows:repeat(8,minmax(0,1fr));height:clamp(545px,77svh,900px);gap:7px}
+ .poster.p-flight:before{background:linear-gradient(90deg,#10375c 13%,#0b345ad1 31%,transparent 66%,#0615216e)}
+ .poster.p-estate:before{background:linear-gradient(90deg,#112c2a 13%,#17261dd1 31%,transparent 65%,#13090458)}
+ .caption{gap:2px}.caption strong{font-size:clamp(20px,5.55vw,28px)}
+}
+.p-flight .caption strong{font-family:var(--sans);font-style:italic;font-weight:800}
+body[data-game=flight]{--round:19px}
+body[data-game=estate]{--round:8px}
+[data-game=estate] .gameLogo{font-family:var(--serif)}
+.travel.board{font-variant-numeric:tabular-nums}
+.board.travel:not(.star){border-radius:3%;box-shadow:0 2px 0 var(--rim),0 .74cqw 0 -.18cqw var(--rim),0 1.15cqw 0 -.28cqw color-mix(in srgb,var(--rim),#000 38%),0 25px 48px -16px #02050875,0 6px 16px -6px #0007}
+.travel :is(.machine,.craft,.limousine,.tagNum,.flightName,.plot){position:absolute;display:grid;place-items:center}
+.machine{inset:0;background-size:contain;background-position:center;background-repeat:no-repeat;filter:drop-shadow(0 .31cqw .23cqw #0006) var(--lacquer,brightness(1))}
+.machine svg{width:100%;height:100%;fill:var(--team);stroke:#fff;stroke-width:2}
+.art-racers .craft svg,.art-motors .limousine svg{display:none}
+[data-theme="1"] .travel{--lacquer:sepia(.14) saturate(1.25) brightness(1.08)}
+[data-theme="2"] .travel{--lacquer:contrast(1.08) brightness(1.3) drop-shadow(0 0 .4cqw var(--team))}
+[data-theme="3"] .travel{--lacquer:saturate(1.16) brightness(1.05) contrast(1.05)}
+[data-theme="4"] .travel{--lacquer:brightness(1.18) drop-shadow(0 0 .28cqw #d6ffff)}
+/* Air rally */
+.flight.travel{color:var(--ivory);background:radial-gradient(ellipse at 38% 30%,var(--top),var(--bottom))}
+.flight.travel:before{background:repeating-radial-gradient(circle at center,transparent 0 7.8cqw,#fff3 7.98cqw,transparent 8.04cqw 12cqw),linear-gradient(140deg,#ffffff36,transparent 50%)}
+.board.travel.flight:after{box-shadow:inset 0 0 0 .28cqw #fffc,inset 0 0 0 .59cqw #174a731e}
+.flightName{transform:translate(-50%,-50%);white-space:nowrap;line-height:1;border-radius:20cqw;font:700 2.35cqw/1.35 var(--sans);color:white;background:color-mix(in srgb,var(--team) 60%,#072143);padding:.5cqw 2.1cqw;box-shadow:0 .23cqw .35cqw #00132533,inset 0 0 0 .13cqw #fffb}
+.flightName.leading{box-shadow:0 0 0 .31cqw white,0 0 1.4cqw var(--team)}
+.craft,.limousine{transform:translate(-50%,-50%);z-index:3;pointer-events:none}
+.craft{width:6.4%;aspect-ratio:1;border-radius:50%}
+.craft.parked{width:8.85%}
+.craft .machine{aspect-ratio:1.087;top:3.98%;transform:rotate(var(--bearing))}
+.craft:not(.parked)::before,.airworthy:after{content:"";position:absolute;inset:2%;border-radius:50%;background:#fffffff4;box-shadow:0 0 0 .28cqw var(--team),0 .3cqw .45cqw #14274044}
+.craft.airworthy{cursor:pointer;pointer-events:auto;z-index:5}
+.airworthy:after{inset:-1.6%;background:none;box-shadow:0 0 0 .44cqw #fff,0 0 0 .73cqw var(--team),0 0 1.1cqw #ffe649;animation:throttle 1.28s ease-in-out infinite}
+.airworthy .machine{animation:hovercraft 1.38s ease-in-out infinite}
+.airworthy:is(:hover,:focus-visible) .machine{scale:1.18}
+.tagNum{bottom:-5%;right:-6%;min-width:2.55cqw;border-radius:100px;border:.14cqw solid #fff;background:#142b49;color:white;font:800 1.98cqw/1.25 var(--digits);padding:0 .3cqw;z-index:1}
+@keyframes throttle{50%{scale:1.12;opacity:.46}}
+@keyframes hovercraft{0%,100%{translate:0 -.1cqw;rotate:0deg}50%{translate:0 -.77cqw;rotate:-6deg;scale:1.05}}
+/* Cloud Bay street map */
+.board.travel.estate{background:linear-gradient(125deg,var(--grid),var(--top) 22%,var(--bottom) 88%,var(--grid));border-radius:1.8%;box-shadow:0 0 0 .35cqw var(--bottom),0 0 0 .6cqw var(--grid),0 1.06cqw .12cqw .34cqw var(--bottom),0 2cqw 4cqw #0006;color:#302719}
+.estate.travel:after{box-shadow:inset 0 0 0 .18cqw var(--grid)}
+.cityArt{position:absolute;inset:11.5%;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;border-radius:1.3%;overflow:hidden;isolation:isolate;color:#fff4d9;background-color:var(--bottom);background-image:linear-gradient(180deg,var(--bottom),transparent 43%,transparent 47%,color-mix(in srgb,var(--bottom) 97%,#000) 96%),var(--city);background-size:cover;background-position:center;border:.43cqw double var(--grid);box-shadow:inset 0 0 2cqw #0008}
+.cityArt:before{content:'';position:absolute;inset:1.3%;border:1px solid color-mix(in srgb,var(--grid) 64%,transparent);pointer-events:none;z-index:-1}
+.citySign{display:grid;justify-items:center;gap:.45cqw;padding-top:4cqw;text-shadow:0 .15cqw .75cqw #000c}
+.citySign span,.cityState{display:flex;align-items:center;justify-content:center;gap:1.6cqw;font:600 2.48cqw/1.4 var(--serif);letter-spacing:.18em}
+.citySign span:before,.citySign span:after,.cityState:before,.cityState:after{content:'';width:5.7cqw;height:.48cqw;border-block:.12cqw solid var(--grid)}
+.citySign b{font:800 5.54cqw/1.16 var(--serif);letter-spacing:.15em;padding-left:.15em}
+.cityMessage{padding:1cqw 2cqw 4.65cqw;display:grid;justify-items:center;gap:1.86cqw;text-shadow:0 .16cqw .48cqw #000b}
+.cityMessage strong{font:700 2.81cqw/1.35 var(--sans);text-shadow:0 .15cqw .35cqw #000,0 0 1cqw #000a}
+.cityState{font-size:2.65cqw;color:#fff2c8}
+.cityPlay,.eventFace{background:linear-gradient(135deg,#fff1bc,#e8ba6e 68%,#ffdc93);color:#322412;box-shadow:inset 0 0 0 .22cqw #fff3cc,0 .45cqw 0 #825c27,0 .84cqw 1cqw #0a110962;padding:1.3cqw 5cqw;font:bold 3.2cqw/1.4 var(--serif);border-radius:.95cqw;text-shadow:none}
+.cityPlay:hover{filter:brightness(1.13)}
+.eventFace{font:bold 2.56cqw/1.4 var(--sans);padding:.64cqw 2cqw}
+.plot{transform:translate(-50%,-50%);width:10.76%;height:10.76%;border-radius:10%;overflow:hidden;background:linear-gradient(148deg,white,var(--ivory) 65%,color-mix(in srgb,var(--ivory),#9d7848 15%));color:#282417;box-shadow:inset 0 0 .4cqw #5e4d2257,0 .2cqw .04cqw #705b3388;font:700 2.4cqw/1 var(--sans);align-content:center;gap:.48cqw;white-space:nowrap}
+.plot small{color:#694822;font:750 2.08cqw/1.1 var(--digits)}
+.plot b{display:flex;align-items:center;gap:.22cqw;line-height:1.18}
+.plot svg{height:3.68cqw;width:3.68cqw;color:var(--bottom)}
+.plot b svg{width:1.92cqw;height:1.92cqw}
+.plot b:has(svg){font-size:1.98cqw}
+.plot .street{position:absolute;top:0;left:0;right:0;height:26%;display:grid;place-items:center;font:700 1.97cqw/1 var(--sans);color:white;box-shadow:inset 0 0 .24cqw #0004}
+.plot .street+b{margin-top:2.27cqw}
+.plot.owned{box-shadow:inset 0 0 0 .51cqw var(--deed),inset 0 -3cqw 2cqw color-mix(in srgb,var(--deed) 24%,transparent)}
+.flagTag{position:absolute;right:0;top:0;background:var(--deed);color:#fff;padding:.15cqw .5cqw;border-radius:0 0 0 .81cqw;font:800 2cqw/1.3 var(--digits);text-shadow:0 1px 2px #0009;border-left:.16cqw solid white}
+.plot.start,.plot.prison,.plot.rest,.plot.detain{background:linear-gradient(135deg,var(--top),var(--bottom));color:#fff7d9;box-shadow:inset 0 0 0 .18cqw var(--grid)}
+.plot.start small,.plot:is(.start,.prison,.rest,.detain) svg{color:var(--grid)}
+.plot.wind,.plot.news{background:linear-gradient(130deg,var(--ivory),#b7ddde)}
+.plot.tax{background:linear-gradient(140deg,#ffecd2,#f4cba1)}
+.plot.visiting{outline:.38cqw solid #fff1ae;z-index:1}
+.plot:is(:hover,:focus-visible){filter:brightness(1.13);outline:.32cqw solid white;z-index:2}
+.limousine{aspect-ratio:1.24;filter:drop-shadow(0 .18cqw .15cqw #0008)}
+.limousine.driving{z-index:4;filter:drop-shadow(0 0 .21cqw white) drop-shadow(0 .2cqw .22cqw var(--team))}
+.limousine .machine{filter:var(--lacquer,none)}
+[data-theme="1"] .estate .citySign,[data-theme="4"] .estate .citySign{color:white}
+
+
+/* Dice, decision trays and deeds */
+.handDice{display:inline-flex;gap:.31em;align-items:center;justify-content:center;flex-shrink:0;line-height:1;font-size:33px;vertical-align:middle;perspective:400px}
+.cityArt .handDice{font-size:9.66cqw;gap:.22em}
+.die{width:1em;height:1em;padding:.135em;border-radius:22%;background:linear-gradient(122deg,#fff,#fff9e8 61%,#e0cba3);box-shadow:inset 0 0 0 .025em #fff7db,inset 0 -.02em .08em #b0825359,0 .07em 0 #b29d7c,0 .12em .17em #1115;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);justify-items:center;align-items:center;transform-origin:center}
+.die b{border-radius:50%;width:81%;aspect-ratio:1;background:#183052;box-shadow:inset .02em .02em .04em #040f25bb,0 .02em .02em #fff}
+.face1 b,.face4 b{background:#e03b32;box-shadow:inset .02em .02em .04em #902823cc,0 .02em .02em white}
+.face1 b{width:145%}
+.tripPanel{display:grid;gap:10px;padding:13px 0;border-block:1px solid var(--stroke);margin-top:14px}
+.tripNow,.tripActions,.rollBox,.pilot,.auctionControls,.assetItem,.deedRow,.netTable{display:flex;gap:7px;align-items:center}
+.tripNow{justify-content:space-between;font-weight:650;font-size:15px}
+.tripNow small{font-weight:500;color:var(--soft)}
+.tripNow .handDice{margin-left:2px}
+.tripActions,.pilot,.netTable{flex-wrap:wrap}
+.tripActions .btn,.pilot .btn,.rollBox,.rollBox .btn{flex:auto}
+.tripActions .btn,.pilot .btn{padding-inline:10px;display:inline-flex;justify-content:center}
+.tripPanel .btn.compact{min-height:38px}
+.pilot .btn{padding:7px 5px}
+.rollBox{min-width:0}
+.rollBox .btn.rollIt{font-size:16px;min-height:42px}
+.rollBox .chooseDie{flex:0 0 71px;height:40px;padding:6px}
+.tripEvent{color:var(--soft);font-size:13px;line-height:1.55;display:block;overflow-wrap:anywhere}
+.tripEvent .pip,.tripActions .pip,.deedRow .pip,.netTable .pip{display:inline-block;margin-right:3px}
+.auctionControls{width:100%}
+.auctionControls input#bidAmount,.dealForm #amount{width:84px;font:600 16px var(--digits);padding:6px}
+.auctionControls .btn{white-space:nowrap;min-width:0}
+.tradeLine{color:var(--accent);font-size:14px}
+.netTable{justify-content:space-between;font-size:13px}
+.deedRow{padding:10px 0;border-bottom:1px solid var(--stroke);justify-content:space-between;font-size:14px}
+.deedRow span{color:var(--soft)}
+.deedRow b{display:flex;align-items:center;gap:5px;text-align:right}
+.deedBand{border-left:6px solid var(--district);background:var(--faint);font-weight:650;padding:9px 14px}
+.deed .hint{margin:14px 0}
+.rentScale{display:grid;grid-template-columns:repeat(5,1fr);margin:14px 0;text-align:center;gap:5px}
+.rentScale span{font-size:12px;color:var(--soft);background:var(--faint);padding:5px 0;border-radius:5px}
+.rentScale b{display:block;color:var(--ink);font:700 15px var(--digits)}
+.assetItem{flex-wrap:wrap;background:var(--faint);padding:7px;border-radius:3px;margin:6px 0;border-left:5px solid var(--district)}
+.assetItem .btn{font-size:14px;min-height:35px}
+.assetItem .tripActions{flex:1}
+.assetItem small{font-size:12px}
+.dealForm .deedRow b{max-width:69%}
+.dealForm{margin:9px 0}
+.sandPanel:has(.tripPanel){width:min(97vw,max(360px,100svh - 356px),820px)}
+.sandPanel:has(.tripPanel) .sandInfo{gap:4px;margin:6px 0;min-height:27px}
+.sandPanel:has(.tripPanel) .sandInfo b{flex-shrink:0}
+.sandPanel .tripPanel{margin:0 0 6px;gap:5px;padding:8px 0;border-bottom:none}
+.sandPanel .tripEvent{display:none}
+[data-game=estate] .ledgerRows>div b,[data-game=flight] .ledgerRows>div b{overflow:visible;text-overflow:initial;white-space:normal;line-height:1.35}
+[data-game=estate] .ledgerRows>div small:last-child,[data-game=flight] .ledgerRows>div small:last-child{display:none}
+@media(min-width:761px){
+ .psize5{padding-block:10px}
+ .psize5 .countdown b{font-size:24px}
+}
+@media(max-width:760px){
+ .room[data-count="5"] .players{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .psize5 .seatName{height:24px;grid-column:1/-1;grid-row:1;margin:0}
+ .psize5{padding:4px}.psize5 .countdown b{font-size:15px}
+ .psize5 .seatLabel svg,.psize5 .countdown small{display:none}
+ .psize5 .seatLabel{font-size:0}.psize5 .seatLabel small{font-size:11px}
+ [data-game=estate] .room[data-status=playing] .seatLabel{font-size:0;gap:3px}
+ [data-game=estate] .room[data-status=playing] .seatLabel small{display:block;font:600 11px/1 var(--digits);letter-spacing:-.03em}
+ [data-game=estate] .room[data-status=playing] .countdown b{font-size:12px}
+ [data-game=estate] .room[data-status=playing] .seatLabel svg{display:none}
+ .tripPanel{margin:0;gap:7px;padding:8px 0}
+ .flightPanel{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between}
+ .flightPanel .tripNow{gap:10px}
+ .tripNow,.tradeLine{font-size:14px}
+ .tripEvent{flex-basis:100%;font-size:12px}
+ .pilot{width:100%;gap:5px}.pilot .btn{font-size:13px}
+ .rollBox .btn.rollIt{min-height:40px;font-size:15px}
+ .sandPanel:has(.tripPanel){width:min(98vw,540px)}
+ .sandPanel .tripNow{font-size:13px}
+ .sandPanel .rollBox .btn{font-size:14px}
+ .tripPanel .handDice{font-size:28px}
+ .tripActions .btn{font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){.airworthy .machine,.airworthy:after{animation:none}}
+body[data-fx=off] .airworthy :is(.machine),body[data-fx=off] .airworthy:after{animation:none}
+
+
+.boulevard{position:absolute;top:56%;height:3.6%;left:13%;width:74%;background:linear-gradient(90deg,transparent,#5232118f,#2c1804ca,#5232118f,transparent);filter:blur(.5cqw)}
+.diceStage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:.45em;perspective:90cqw;font-size:12cqw;z-index:11;filter:drop-shadow(0 1.1cqw 1cqw #07142480);pointer-events:none}
+.cube,.cube .handDice{transform-style:preserve-3d;perspective:none;font-size:inherit;position:relative;width:1em;height:1em;display:block}
+.cube .die{position:absolute;inset:0;border-radius:16%;backface-visibility:hidden;box-shadow:inset 0 0 .025em .012em #ffecca,inset 0 0 .1em .028em #966f4d70;transform:translateZ(.496em)}
+.cube .die:nth-child(2){transform:rotateY(90deg) translateZ(.496em)}.cube .die:nth-child(3){transform:rotateY(180deg) translateZ(.496em)}.cube .die:nth-child(4){transform:rotateY(-90deg) translateZ(.496em)}.cube .die:nth-child(5){transform:rotateX(90deg) translateZ(.496em)}.cube .die:nth-child(6){transform:rotateX(-90deg) translateZ(.496em)}
+.travel .voyager{width:8%;z-index:4;filter:drop-shadow(0 .75cqw .47cqw #0007)}
+.travel .voyager::before{display:none}
+.airTrail{position:absolute;inset:0;filter:drop-shadow(0 0 .39cqw white)}
+.airTrail svg{width:100%;height:100%}
+.tripStamp{color:#fff3c8;font:900 7.7cqw/1.3 var(--serif);text-shadow:0 .31cqw #a55f17,0 .6cqw #6a3009,0 .6cqw 2cqw #240c00,0 0 1.4cqw #a55f17;position:absolute;inset:21% 0 auto;text-align:center;letter-spacing:.08em}
+.flight .tripStamp{font-family:var(--sans);font-style:italic;color:white;text-shadow:0 .31cqw #1f61b0,0 .71cqw #13407b,0 0 1.48cqw #063468}
+.celebrate.flight .victoryMark strong{font-family:var(--sans);font-weight:900;font-style:italic}
+.celebrate.estate .victoryMark strong{font-family:var(--serif)}
+
+
+.street .cottages{display:flex;align-items:flex-end;justify-content:center;gap:.03cqw;position:absolute;inset:.2cqw 2.45cqw .19cqw .25cqw}
+.street .cottages svg{width:1.9cqw;height:2.32cqw;filter:drop-shadow(0 .12cqw .1cqw #35170470)}
+.street .tower{display:block;color:white;text-shadow:0 1px 2px #461305;font:900 1.94cqw/1.26 var(--sans);padding-right:1.5cqw;letter-spacing:.08em}
+[data-game=estate] .moveIdx small:last-child,[data-game=flight] .moveIdx small:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:5.1em;flex-shrink:0}
+[data-game=estate] .moveIdx b,[data-game=flight] .moveIdx b{flex:1;min-width:0;text-align:left}
+[data-game=estate] .seatLabel small{white-space:nowrap}
+[data-game=estate] .moveIdx .pip,[data-game=flight] .moveIdx .pip{flex-shrink:0}
+.pilot:has(.btn:nth-child(4)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+@media(min-width:761px) and (max-width:1180px){
+ [data-game=estate] .room[data-status=playing] .seatLabel{font-size:0}
+ [data-game=estate] .room[data-status=playing] .seatLabel small{display:block;font-size:12px}
+ [data-game=estate] .seatLabel svg{display:none}
+}
+@media(max-width:760px){
+ [data-game=estate] .room[data-status=playing] .countdown.leisurely{display:none}
+ [data-game=estate] .room[data-status=playing] .seatLabel:has(~.leisurely){grid-column:1/-1}
+ [data-game=estate] .room[data-status=playing] .seatLabel:has(~.leisurely) small{font-size:12px;margin-left:2px}
+ .pilot:has(.btn:nth-child(4)){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+

@@ -5,7 +5,7 @@ html,body{margin:0;background:#101917;color:#fff4db}
 #arrival h1{font:700 clamp(38px,7vw,54px)/1.3 "STSong","Songti SC",serif;letter-spacing:.23em;text-indent:.23em;margin:19px 0}
 #arrival .chop{width:37px;aspect-ratio:1;padding:3px;box-shadow:0 0 0 3px #be4938;border:1px solid #ffc5a4;background:#ad3b29;color:#ffefe0;font:900 28px/37px "STSong","Songti SC",serif;display:inline-block;border-radius:4px}
 #entryTarget{display:block;color:#ecd5a7;letter-spacing:.14em;font-size:15px;margin-bottom:26px}
-#entryChoices:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:30px}
+#entryChoices:not([hidden]){display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:30px}
 #arrival button{border:1px solid #c1a97577;border-radius:9px;color:#ffe9bf;background:#102625c9;font:600 clamp(14px,3.8vw,18px)/1.55 "Songti SC",serif;padding:13px 4px;cursor:pointer}
 #arrival button[aria-pressed=true],#arrival button:hover{color:#2c2313;background:#f3d9a8}
 #entryMeter{width:100%;height:4px;border:0;border-radius:5px;overflow:hidden;appearance:none;background:#d6d3bc2e;accent-color:#e4c28b}

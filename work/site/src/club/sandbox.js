@@ -1,3 +1,5 @@
+import {travelControls} from './travel-controls.js'
+import {isDice} from './dice.js'
 import {$,ui,api,esc,btn,tool,val,dialog,close,toast,resetSelection,icon,disabled,active,sound,verdict,now,duration} from './shared.js'
 import {play,key,rebuild,actionOf,side} from './rules.js'
 import {hidden,flag,isHQ,mine,ranks,coordArmy} from './army.js'
@@ -20,11 +22,11 @@ export function openSand(line=[],name=''){
  if(!r)return
  const i=v?.i??r.moves.length
  const src=v?v.states[i]:r.s
- if(src.scoring||v&&v.i===r.moves.length&&(r.result.lines||r.result.winners||['逼和','五次重复','75 回合规则','满盘和棋','子力不足'].includes(r.result.reason)))throw Error('已进入终局，请回到前一步推演')
+ if(src.scoring||v&&v.i===r.moves.length&&(isDice(src.kind)||r.result.lines||r.result.winners||['逼和','五次重复','75 回合规则','满盘和棋','子力不足'].includes(r.result.reason)))throw Error('已进入终局，请回到前一步推演')
  const mystery=src.ranks?.flatMap((t,j)=>t===hidden?[j]:[])||[]
  const origin=structuredClone(src)
  for(const j of mystery)origin.ranks[j]=isHQ(j)?flag:4
- const keys=v?v.states.slice(0,i+1).map(key):r.s.kind==='army'||r.s.kind==='star'?[key(src)]:rebuild(r.cfg,r.moves).map(key)
+ const keys=v?v.states.slice(0,i+1).map(key):r.s.kind==='army'||r.s.kind==='star'||isDice(r.s.kind)?[key(src)]:rebuild(r.cfg,r.moves).map(key)
  close();resetSelection();ui.manual=false
  ui.sand={base:i,i:0,r,keys,states:[origin],list:[],outcomes:[],name,flip:ui.flip,mystery,assume:false}
  document.body.classList.add('sanding');$('#workspace').inert=true
@@ -62,14 +64,15 @@ export function renderSand(){
  const restore=keepView('sandBoard',q.zoom,q.flip)
  const first=!$('#sandbox .sandPanel')
  $('#sandbox').innerHTML=`<div class="sandCurtain${first?'':' kept'}"><section class="sandPanel panel" role="dialog" aria-modal="true" aria-label="沙盘">
- <div class="sandTitle"><h2>沙盘</h2><span id="sandSession">${isReview?'从第 '+q.base+' 手推演':'实战计时继续'}</span>${s.kind==='army'&&s.players===4?tool('sandZoom',q.zoom?'reset':'search',q.zoom?'还原棋盘':'放大棋盘'):''}${tool('sandFlip','flip','翻转沙盘')}${tool('sandClose','close','退出沙盘')}</div>
+ <div class="sandTitle"><h2>沙盘</h2><span id="sandSession">${isReview?'从第 '+q.base+' 手推演':'实战计时继续'}</span>${(s.kind==='army'&&s.players===4||isDice(s.kind))?tool('sandZoom',q.zoom?'reset':'search',q.zoom?'还原棋盘':'放大棋盘'):''}${tool('sandFlip','flip','翻转沙盘')}${tool('sandClose','close','退出沙盘')}</div>
  ${q.mystery.length?`<div class="guessNote"><span>暗子按营长推演，暗本营按军旗推演。${q.i?'':'可点“设暗子”调整。'}</span>${showAssumptions?btn('assume','设暗子','compact'+active(q.assume)):''}</div>`:''}
- <div id="sandBoard" class="boardPortal ${q.zoom?'zoom':''}">${board(s,{cfg:r.cfg,seat:r.me,flip:q.flip,selected:ui.selected,route:ui.route,manual:ui.manual,last,assumed:q.i?[]:q.mystery,score:s.scoring?area(s):null,lines:result?.lines})}</div>
+ <div id="sandBoard" class="boardPortal ${q.zoom?'zoom':''}">${board(s,{cfg:r.cfg,sandbox:true,seat:r.me,flip:q.flip,selected:ui.selected,route:ui.route,manual:ui.manual,last,assumed:q.i?[]:q.mystery,score:s.scoring?area(s):null,lines:result?.lines})}</div>
  <div class="sandInfo">
   <b>${result?verdict({cfg:r.cfg,result})+' · '+result.reason:s.scoring?'推演至数子':side(r.cfg,s.turn)+'走棋'}</b>
   <span>${q.i} / ${q.list.length} 手${last?'　'+esc(last.note):''}</span>
   ${s.kind==='go'&&!over?btn('pass','停一手','compact','pass'):s.kind==='star'&&!over?btn('manual','逐跳','compact'+active(ui.manual),'route'):''}
  </div>
+ ${!over?travelControls(s,r.cfg,s.turn,last,true):''}
  ${routeTools()}
  <div class="sandTools">
   ${tool('sandReset','reset','重置沙盘',disabled(!q.list.length))}

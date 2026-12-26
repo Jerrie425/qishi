@@ -37,12 +37,15 @@ export function route(cfg,host){
  return own?'chess':'occupied'
 }
 const status=()=>JSON.parse(ts('funnel','status','--json')||'{}')
-async function isChess(url){
+const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
+export function chessHealth(h){
+ return h?.ok===true&&h.service==='xiangqi'&&(h.version===version||/^(?:2|3)\.\d+\.\d+$/.test(h.version))
+}
+export async function isChess(url){
  try{
   // The host's system curl checks the server certificate with macOS trust.
   const text=execFileSync('/usr/bin/curl',['-q','--noproxy','*','--max-time','11','--connect-timeout','7','--fail','--silent','--show-error',url+'/health'],{timeout:12500,encoding:'utf8',stdio:['ignore','pipe','pipe']})
-  const json=JSON.parse(text)
-  return json.ok&&json.service==='xiangqi'&&/^(?:2|3)\./.test(json.version)
+  return chessHealth(JSON.parse(text))
  }catch{return false}
 }
 async function main(mode){

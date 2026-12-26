@@ -1,4 +1,5 @@
 import {clubDelivery} from './client-delivery.mjs'
+import {games as clubGames} from './src/club/rules.js'
 import {createClub} from './club.mjs'
 import {closeClubEngines} from './club-engine.mjs'
 import {createServer} from 'node:http'
@@ -11,6 +12,7 @@ import {readFileSync,readdirSync,mkdirSync} from 'node:fs'
 import {resolve,join,extname} from 'node:path'
 import {setup,play,opp,adjudicate} from './src/rules.js'
 import {evaluate,closeEngine} from './engine.mjs'
+const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
 const root=fileURLToPath(new URL('./public/',import.meta.url)), dir=resolve(process.env.DATA_DIR||fileURLToPath(new URL('../state/',import.meta.url)))
 mkdirSync(dir,{recursive:true})
 const db=new DatabaseSync(join(dir,'xiangqi.db'))
@@ -479,7 +481,7 @@ function staticResponse(file,req,res){
 const server=createServer(async(req,res)=>{
  try{
   const path=decodeURIComponent(req.url.split('?')[0])
-  if(path==='/health')return send(res,{ok:true,service:'xiangqi',version:'3.0.2',games:6})
+  if(path==='/health')return send(res,{ok:true,service:'xiangqi',version,games:clubGames.length})
   if(req.method==='GET'||req.method==='HEAD'){
    const file=delivery.assets.has(path)?path:files.get(path==='/'?'/club.html':path==='/xiangqi'||path==='/xiangqi/'?'/index.html':path)
    if(!file)return send(res,{error:'不存在的页面'},404)

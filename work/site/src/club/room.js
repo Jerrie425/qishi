@@ -1,3 +1,6 @@
+import {travelControls,turnLine} from './travel-controls.js'
+import {isDice,canRetract} from './dice.js'
+import {landed} from './flight.js'
 import QRCode from 'qrcode'
 import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
 import {apply} from './themes.js'
@@ -76,6 +79,8 @@ function subline(r,p){
  if(r.status==='waiting')return r.players[p].ready?'已准备':r.cfg.kind==='army'?'布阵中':'未准备'
  if(r.status==='ended')return r.again.includes(p)?'邀你再战':didWin(r.result,p)?'胜方':r.result.winner<0?'和棋':'负方'
  if(r.s.scoring)return r.confirmed.includes(p)?'已确认':'数子中'
+ if(r.s.kind==='flight')return '抵达 '+landed(r.s,p)+' / 4'
+ if(r.s.kind==='estate')return '现金 '+r.s.cash[p]
  if(r.s.kind==='go')return '提 '+r.s.taken[p]+' 子'
  if(r.s.kind==='star')return '入营 '+arrive(r.s,p)+' / '+r.s.goal[p]
  if(r.s.kind==='army')return '存 '+r.s.b.filter(v=>v===p+1).length+' 子'
@@ -89,7 +94,7 @@ function player(r,p){
  return `<article class="player psize${r.cfg.count} ${focus?'onturn':''} ${out?'retired':''}" data-p="${p}">
   <div class="seatLabel">${pip(r.cfg,p)}${side(r.cfg,p)}${u&&p===r.ownerSeat?icon('crown',14):''}<small>${subline(r,p)}</small></div>
   ${u?`<div class="seatName">${seal(u.icon)}<span>${esc(u.name)}</span>${mine?'<i>我</i>':''}<em class="presence ${u.online?'':'absent'}" title="${u.online?'在线':'暂时离线'}"></em>${privateSpare?tool('kick','close','移出'+u.name,val(p)):''}</div>
-  ${r.left&&!out?`<div class="countdown"><b data-clock="${p}">${duration(r.left[p])}</b>${t.step&&t.total?`<small data-step="${p}">${t.step}秒</small>`:''}</div>`:`<small class="timing">${out?'本席已结束':brief(t)}</small>`}`:
+  ${r.left&&!out?`<div class="countdown${!t.step&&!t.total?' leisurely':''}"><b data-clock="${p}">${duration(r.left[p])}</b>${t.step&&t.total?`<small data-step="${p}">${t.step}秒</small>`:''}</div>`:`<small class="timing">${out?'本席已结束':brief(t)}</small>`}`:
   `<div class="vacant">${r.me<0?btn('takeSeat','入座','flat compact','plus',val(p)):btn('sit','坐这里','flat compact','swap',val(p))}</div>`}
  </article>`
 }
@@ -101,6 +106,7 @@ function readiness(r){
 function status(r){
  if(r.status==='waiting')return readiness(r)
  if(r.status==='ended')return verdict(r)+' · '+(r.result.call||r.result.reason)
+ if(isDice(r.s.kind))return turnLine(r.s,r.cfg,r.me)
  if(r.s.scoring)return '数子 · 点棋块标记死子'
  return (r.s.turn===r.me?'轮到你了':side(r.cfg,r.s.turn)+'行棋')+(r.s.check?' · 将军':'')
 }
@@ -108,7 +114,7 @@ function bar(r){
  const army=r.s.kind==='army'
  return `<div class="boardTop">
   <span class="turnText" role="status">${r.status==='playing'&&!r.s.scoring?pip(r.cfg,r.s.turn):''}${status(r)}</span>
-  <div>${r.moves.length?`<small>${r.moves.length} 手</small>`:''}${army&&r.cfg.count===4?tool('zoom',ui.zoom?'reset':'search',ui.zoom?'还原棋盘':'放大棋盘'):''}${tool('flip','flip','翻转棋盘')}</div>
+  <div>${r.moves.length?`<small>${r.moves.length} 手</small>`:''}${(army&&r.cfg.count===4||isDice(r.s.kind))?tool('zoom',ui.zoom?'reset':'search',ui.zoom?'还原棋盘':'放大棋盘'):''}${tool('flip','flip','翻转棋盘')}</div>
  </div>`
 }
 export function scoring(s,details){
@@ -155,7 +161,7 @@ function commands(r){
  return `<div class="commands playCmd">
   ${open?shortcut(r):''}
   ${!r.s.scoring?btn('sand','沙盘','compact','sand'):''}
-  ${open?btn('undo','悔棋','compact','undo',disabled(!r.moves.some(m=>m.p===p)||r.offer))+btn('draw','求和','compact','equal',disabled(!!r.offer))+btn('resign','认输','compact','flag'):btn('leave','退出','compact','exit')}
+  ${open?btn('undo','悔棋','compact','undo',disabled((isDice(r.s.kind)?!canRetract(r.moves,p):!r.moves.some(m=>m.p===p))||r.offer))+btn('draw','求和','compact','equal',disabled(!!r.offer))+btn('resign','认输','compact','flag'):btn('leave','退出','compact','exit')}
  </div>`
 }
 export function logRows(r,lastLimit=60){
@@ -184,6 +190,7 @@ function control(r){
   ${offer(r)}
   <div id="routeStrip">${routeTools()}</div>
   ${armyInfo(r)}
+  ${!waiting?travelControls(r.s,r.cfg,r.me,r.moves.at(-1),false,end):''}
   ${commands(r)}
   <div id="offlineOption" hidden>${btn('offline',r.cfg.count===2?'申请断线和棋':'移除离线棋手','compact wide','clock')}</div>
   ${!waiting&&!go?logRows(r):''}
@@ -234,7 +241,8 @@ function ingest(r,initial=false){
   saveURL('room='+r.code+(r.me<0?'&watch=1':''))
   header()
  }
- if((started||ended||newMove)&&ui.modal&&['ask','promotion','invite','audience'].includes(ui.modal))close()
+ if(changed&&!ui.sand&&ui.modal==='travel')close()
+ if((started||ended||newMove)&&(!ui.sand||ended)&&ui.modal&&['ask','promotion','invite','audience'].includes(ui.modal))close()
  if(ui.sand&&(!old||ended)){callbacks.dismissSand?.();resetSelection()}
  if(ended)close()
  if(started){

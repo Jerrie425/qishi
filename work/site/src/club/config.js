@@ -1,3 +1,4 @@
+import {isDice} from './dice.js'
 import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast} from './shared.js'
 import {apply,themeName} from './themes.js'
 import {defaults,validate,initial,side,summary,clockDefaults} from './rules.js'
@@ -16,6 +17,21 @@ function ruleOptions(c){
  const k=c.kind,army=k==='army',star=k==='star',go=k==='go',west=k==='chess'
  const sides=c.clocks.slice(0,c.count).map((_,p)=>[p,side(c,p)])
  let panel=''
+ if(isDice(k)){
+  const flight=k==='flight'
+  panel+=row('人数',seg('count',(flight?[2,3,4]:[2,3,4,5,6]).map(x=>[x,x+' 人']),c.count))
+  panel+=row(flight?'机队':'座驾',pick('hostSeat',[[-1,'随机分配'],...sides],c.hostSeat))
+  if(flight){
+   panel+=row('起飞',seg('launch',[[6,'6 点'],[5,'5–6 点'],[4,'4–6 点']],c.launch))
+   panel+='<small>掷出 6 点可再掷。同色跳 4 格，沿虚线飞跃。先将四架飞机送达终点获胜。</small>'
+  }else{
+   panel+=row('资金',seg('cash',[1000,1500,2000].map(x=>[x,x]),c.cash))
+   panel+=row('结算',seg('rounds',[[0,'不限轮'],[20,'20 轮'],[40,'40 轮']],c.rounds))
+   panel+='<small>双骰前进，购买或拍卖地块，收齐同色街区即可均衡建造。'+(c.rounds?'到期比较净资产，提前只剩一人也会结束。':'经营到最后一人获胜。')+'</small>'
+  }
+  panel+=`<h3 class="fieldTitle">${flight?'预先抵达':'额外资金'}</h3><div class="advantages">${sides.map(([p])=>`<label>${label(c,p)}${pick('adv.'+p,flight?[[0,'无'],[1,'1 架'],[2,'2 架'],[3,'3 架']]:[0,100,200,300,400,500].map(v=>[v,v?'+'+v:'无']),c.adv[p])}</label>`).join('')}</div>`
+  return panel
+ }
  if(army)panel+=row('人数',seg('count',[[2,'二人军棋'],[4,'四人军棋']],c.count))+row('棋面',seg('openArmy',[[false,'暗棋'],[true,'明棋']],c.openArmy))
  if(star)panel+=row('人数',seg('count',[2,3,4,6].map(x=>[x,x+' 人']),c.count))+row('跳法',seg('bridge',[[false,'相邻跳'],[true,'等距跳']],c.bridge))
  if(go||k==='gobang')panel+=row('棋盘',seg('n',(go?[9,13,19]:[13,15,19]).map(n=>[n,n+' 路']),c.n))
@@ -47,7 +63,7 @@ function clocks(c){
  ${tick('separate','每位棋手单独设置',c.separate)}
  <div class="clockEditor ${c.separate?'each':''}">
  <div class="timeInputs">${c.separate?'<span>棋手</span>':''}<span>局时 / 分</span><span>步时 / 秒</span><span>加秒</span></div>${list}</div>
- <small>局时和步时以先到者为准。填 0 取消对应限制。每手加秒只在有限局时生效。</small>`
+ <small>局时和步时以先到者为准。填 0 取消对应限制。${isDice(c.kind)?'仅掷骰加秒，步时按每次操作计算。':'每手加秒只在有限局时生效。'}</small>`
 }
 function more(c){
  return `<h3>邀请与隐私</h3>
@@ -56,8 +72,8 @@ function more(c){
  ${ui.locked?`<input data-field="passwordValue" type="password" placeholder="${ui.keepPassword?'留空保留现有密码':'4 至 8 位数字，不含在分享链接里'}" inputmode="numeric" autocomplete="off" value="${esc(ui.pass)}" maxlength="8" aria-label="房间密码">`:''}
  <div class="separate"></div><h3>再来一局</h3>
  ${tick('byTime','换边时，计时跟随棋手',c.byTime)}
- ${tick('byPiece','换边时，让子跟随棋手',c.byPiece)}
- <small>${['go','gobang'].includes(c.kind)?'有预放子的对局中，若让子跟随棋手，将保留双方执色。':['star','army'].includes(c.kind)?'所有棋手同意后，每人顺移一席。':'双方同意后互换黑白，再次准备。'}</small>`
+ ${tick('byPiece',isDice(c.kind)?'换座时，初始优势跟随玩家':'换边时，让子跟随棋手',c.byPiece)}
+ <small>${['go','gobang'].includes(c.kind)?'有预放子的对局中，若让子跟随棋手，将保留双方执色。':['star','army','flight','estate'].includes(c.kind)?'所有棋手同意后，每人顺移一席。':'双方同意后互换黑白，再次准备。'}</small>`
 }
 export function configure(k,editing=false){
  let d
@@ -118,7 +134,7 @@ export function configButton(a,v,el){
   const k=el.dataset.key;c[k]=['true','false'].includes(v)?v==='true':Number(v)
   if(c.hostSeat>=c.count)c.hostSeat=0
  }else if(a==='preset'){
-  c.separate=false;c.clocks=c.clocks.map(()=>({total:Number(v)*60,step:v==='0'?0:c.kind==='go'?90:60,inc:v==='0'||c.kind==='star'?0:3}))
+  c.separate=false;c.clocks=c.clocks.map(()=>({total:Number(v)*60,step:v==='0'?0:c.kind==='go'?90:60,inc:v==='0'||c.kind==='star'||isDice(c.kind)?0:3}))
  }else if(a==='clearOdds')c.remove=[]
  else if(a==='odds')c.remove=Number(v)<0?[]:[Number(v)]
  else if(a==='oddsBack'||a==='cell'){
