@@ -44,9 +44,9 @@ let codeArg=new URLSearchParams(location.search).get('room')||''
 const roomText=code=>code.slice(0,3)+' '+code.slice(3)
 const human=(n)=>n<10?'0'+n:String(n)
 function toast(msg,ttl=2750){const box=$('#notice');box.textContent=msg;box.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.remove('visible'),ttl)}
-async function api(op,data={},signal){
+async function api(op,data={},signal,timeout=35000){
  const finish=op==='wait'?null:actionStart()
- const t=Date.now(),ctrl=signal?null:new AbortController(),timer=ctrl?setTimeout(()=>ctrl.abort(),35000):null
+ const t=Date.now(),ctrl=signal?null:new AbortController(),timer=ctrl?setTimeout(()=>ctrl.abort(),timeout):null
  let res,json
  try{
   res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Player':identity},body:JSON.stringify({op,...data}),priority:'high',signal:signal||ctrl.signal,cache:'no-store'})
@@ -324,13 +324,30 @@ async function submitConfig(){
  if(!cfg.separate)cfg.black={...cfg.red}
  if(usePass&&!keepPass&&!/^\d{4,8}$/.test(draftPass)){roomOptions();toast('请设置 4 至 8 位房间密码');return}
  const password=usePass?(keepPass?undefined:draftPass):''
- if(editing){const r=await api('config',{code:room.code,rev:room.rev,cfg,password});draftPass='';bindRoom(r.room)}
+ if(editing){
+  const {code,rev,game}=room,id=syncId
+  const r=await api('config',{code,rev,cfg,password})
+  if(!current(id,code)||room.game!==game||room.rev>r.room.rev||exitIntent)return
+  draftPass='';bindRoom(r.room)
+ }
  else {const r=await api('create',{cfg,name:getName(),icon:myIcon(),password});draftPass='';db.setItem('lastConfig',JSON.stringify(cfg));bindRoom(r.room)}
 }
 
 
-let onlineTimer=0
-function stopPoll(){syncId++;pollCtrl?.abort();pollCtrl=null;clearTimeout(onlineTimer)}
+let onlineTimer=0,exitIntent=null
+function stopPoll(){
+ syncId++;pollCtrl?.abort();pollCtrl=null;clearTimeout(onlineTimer)
+ pending=false;pendingMove=null;clearExit()
+}
+function current(id,code){return id===syncId&&room?.code===code}
+function endRoom(id,code,message=''){
+ if(!current(id,code))return
+ const ownExit=exitIntent?.phase&&exitIntent.phase!=='confirm'
+ active=''
+ if(sessionStorage.getItem('room')===code)sessionStorage.removeItem('room')
+ lobby()
+ if(!ownExit&&message)toast(message)
+}
 function bindRoom(r){
  clearTimeout(toastTimer);$('#notice').classList.remove('visible')
  closeModal();stopPoll();closeSand(false);clearFx();animating=false
@@ -413,14 +430,14 @@ async function watch(id){
    let r
    try{r=await api('wait',{code:room.code,rev:netError?-1:room.rev},ctl.signal)}finally{clearTimeout(t)}
    if(id!==syncId||!room)return
-   if(r.closed){active='';lobby();if(!pending)toast('已离开房间或被房主移出');return}
+   if(r.closed)return endRoom(id,room.code,'已离开房间或被房主移出')
    if(netError){netError=false;dropStart=nextRetry=0;toast('已恢复连接')}
    if(r.room)receive(r.room)
    else syncPresence(r)
    renderNetwork()
   }catch(e){
    if(id!==syncId)return
-   if(e.status===404||e.status===403){active='';lobby();toast('房间已关闭');return}
+   if(e.status===404||e.status===403)return endRoom(id,room.code,'房间已关闭')
    netError=true
    if(!dropStart)dropStart=Date.now()
    const delay=Math.min(5200,1500+Math.floor((Date.now()-dropStart)/10000)*850)
@@ -430,11 +447,18 @@ async function watch(id){
 }
 async function resync(){
  if(!room)return
- const code=room.code
+ const {code}=room,id=syncId
  try{
-  const {room:r}=await api('sync',{code})
-  if(room?.code===code){netError=false;dropStart=nextRetry=0;receive(r);renderNetwork()}
- }catch(e){if(room?.code===code){netError=true;renderNetwork()}}
+  const {room:r}=await api('sync',{code},null,6000)
+  if(!current(id,code))return
+  netError=false;dropStart=nextRetry=0;receive(r);renderNetwork()
+  if(exitIntent?.phase==='unknown')exitFeedback(exitIntent,'retry')
+  return true
+ }catch(e){
+  if(!current(id,code))return
+  if(e.status===403||e.status===404)return endRoom(id,code,'房间已关闭或已离开')
+  netError=true;renderNetwork()
+ }
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){resync();arm()}else stopAuto()})
 window.addEventListener('online',()=>{if(netError)pollCtrl?.abort();resync()})
@@ -468,8 +492,10 @@ function receive(r){
  const prev=pendingMove,confirmed=newMove&&prev?.game===r.game&&prev.rev===old.rev&&prev.latest.fen===r.moves.at(-1).fen
  const keep=confirmed&&prev.board.isConnected?prev.board:null
  if(prev?.game===old.game)pendingMove=null
+ if(exitIntent&&!validExit(exitIntent))cancelChangedExit()
  if(r.game!==old.game||ended||old.status!==r.status){
-  closeModal();closeSand(false);clearFx();animating=false;go('room')
+  if(!exitIntent)closeModal()
+  closeSand(false);clearFx();animating=false;go('room')
  }
  if(page!=='room')return
  if(sand){
@@ -493,14 +519,22 @@ function receive(r){
  }else drawRoom(newMove&&!keep,keep)
 }
 async function sendAction(op,extra={}){
- if(pending||!room)return
+ if(pending||!room||exitIntent)return
  pending=true
- const code=room.code
+ const {code,game,rev}=room,id=syncId
  try{
-  const data=await api(op,{code,rev:room.rev,...extra})
-  if(data.left){active='';sessionStorage.removeItem('room');lobby()}
-  if(data.room)receive(data.room)
- }catch(e){toast(e.message);await resync()}finally{pending=false}
+  const data=await api(op,{code,rev,...extra},null,op==='ready'?10000:35000)
+  if(current(id,code)&&room.game===game&&data.room)receive(data.room)
+ }catch(e){
+  if(!current(id,code))return
+  if(!exitIntent)toast(e.message)
+  await resync()
+ }finally{
+  if(current(id,code)){
+   pending=false
+   if(exitIntent?.phase==='queued')commitExit(exitIntent)
+  }
+ }
 }
 const formatTime=ms=>ms==null?'不限时':(human(Math.floor(Math.max(0,Math.ceil(ms/1000))/60))+':'+human(Math.max(0,Math.ceil(ms/1000))%60))
 function link(){
@@ -536,7 +570,7 @@ function player(r,c,wait=false){
   ${wait?'<span class="rdy '+(p?.ready?'ok':'')+'">'+(p?(p.ready?'已准备':'未准备'):'待入座')+'</span>':'<div class="clock" data-clock="'+c+'">'+formatTime(r.left?.[c])+'</div>'}
  </div>`
 }
-const roomHeader=()=>header(btn('roomInfo','<span>'+(spectating()?'观战':'好友房')+'</span> '+roomText(room.code)+icon('chev',16),'roomCode','','aria-label="房间菜单 '+roomText(room.code)+'"'),spectating()?'退出观战':room.status==='waiting'?'退出房间':'返回大厅')
+const roomHeader=()=>header(btn('roomInfo','<span>'+(spectating()?'观战':'好友房')+'</span> '+roomText(room.code)+icon('chev',16),'roomCode','','aria-label="房间菜单 '+roomText(room.code)+'"'),spectating()?'退出观战':room.status==='waiting'?(room.host?'解散房间':'退出房间'):'返回大厅')
 function drawRoom(animate=false,keep=null){
  const r=room,viewer=spectating(),c=viewer?(viewingBlack?'black':'red'):r.me,h=opp(c),waiting=r.status==='waiting',done=r.status==='ended'
  roomHeader()
@@ -860,13 +894,79 @@ function exportGame(){
 }
 
 
+// One confirmation belongs to one room session. The long poll may finish it first.
+function clearExit(){
+ clearTimeout(exitIntent?.timer)
+ exitIntent=null
+}
+function validExit(x){
+ return x===exitIntent&&current(x.id,x.code)&&x.game===room.game&&x.me===room.me&&x.host===room.host&&
+  (x.me==='watch'||room.status==='waiting')
+}
+function cancelChangedExit(){
+ clearExit();closeModal()
+ toast(room.status==='playing'?'对局已开始，已取消退出。可从右上角暂离棋盘。':'对局或座位已变化，请重新确认。',4200)
+}
+function canDismiss(x){return ['confirm','unknown','retry'].includes(x.phase)}
+function exitFeedback(x,phase){
+ if(x!==exitIntent)return
+ x.phase=phase
+ const busy=!canDismiss(x)
+ const msg={
+  confirm:x.host?'解散后，所有人将返回大厅，原邀请链接失效。':'退出后将让出棋位，房间仍保留。',
+  queued:'正在等待上一项操作完成…',
+  sending:x.host?'正在解散房间，请稍候…':'正在退出，请稍候…',
+  checking:'正在核实房间状态…',
+  retry:'你仍在房间内。请重试，或取消并留在房间。',
+  unknown:'暂时无法确认是否退出。已保留房号，联网后将自动核实。'
+ }[phase]
+ const ok=overlay.querySelector('[data-a=ok]')
+ overlay.querySelector('[role=status]').textContent=msg
+ for(const b of overlay.querySelectorAll('button'))b.disabled=busy
+ ok.textContent=busy?(phase==='checking'?'正在核实…':x.host?'正在解散…':'正在退出…'):phase==='confirm'?'确定':'重试'
+ ok.setAttribute('aria-busy',String(busy))
+ if(!busy&&phase!=='confirm')ok.focus({preventScroll:true})
+}
+function requestExit(){
+ if(exitIntent)return
+ const {code,game,me,host}=room
+ const x=exitIntent={id:syncId,code,game,me,host}
+ modal('leave',me==='watch'?'退出观战':host?'解散房间':'退出房间',
+  '<p role="status"></p><div class="actions">'+btn('close','取消','outline')+btn('ok','确定','gold')+'</div>')
+ exitFeedback(x,'confirm')
+ if(me==='watch')return commitExit(x)
+}
+async function commitExit(x){
+ if(!x||x!==exitIntent||!canDismiss(x)&&x.phase!=='queued')return
+ if(!validExit(x))return cancelChangedExit()
+ if(pending)return exitFeedback(x,'queued')
+ if(x.phase==='unknown'){
+  exitFeedback(x,'checking')
+  if(!await resync())return exitFeedback(x,'unknown')
+  if(!validExit(x))return
+ }
+ const {id,code,game,me,host}=x
+ exitFeedback(x,'sending')
+ x.timer=setTimeout(()=>{
+  if(x!==exitIntent)return
+  exitFeedback(x,'checking')
+  resync()
+ },3000)
+ try{
+  const data=await api('leave',{code,game,me,host,rev:room.rev},null,9000)
+  if(x===exitIntent&&data.left)return endRoom(id,code)
+ }catch{
+  // A timeout may mean only the reply was lost. Check membership before retrying.
+ }finally{clearTimeout(x.timer)}
+ if(x!==exitIntent)return
+ exitFeedback(x,'checking')
+ const known=await resync()
+ if(validExit(x))exitFeedback(x,known?'retry':'unknown')
+}
 async function leaveRoom(){
  if(page==='review')return historyView()
  if(page==='config'&&editing){editing=false;go('room');drawRoom();return}
- if(page==='room'&&spectating()){await sendAction('leave');return}
- if(page==='room'&&room.status==='waiting'){
-  return ask(room.host?'解散房间':'退出房间',room.host?'退出后邀请链接将失效。':'确认让出棋位？','确定',()=>sendAction('leave'))
- }
+ if(page==='room'&&(spectating()||room.status==='waiting'))return requestExit()
  if(page==='room'&&room.status==='playing'){
   return ask('暂离棋盘','实战棋钟仍在继续。可从大厅返回本局。','暂离',lobby)
  }
@@ -875,6 +975,11 @@ async function leaveRoom(){
 let audition=0
 function updateMute(){const t=head.querySelector('[data-a="mute"]');if(t)t.outerHTML=tool('mute',prefs.muted?'muted':'sound',prefs.muted?'开启音效':'静音')}
 async function doAction(a,v,el){
+ if(exitIntent){
+  if(a==='ok')return commitExit(exitIntent)
+  if(!['close','shade'].includes(a)||!canDismiss(exitIntent))return
+  clearExit()
+ }
  switch(a){
   case 'shade':case 'close':
    if(modalKind==='result'&&spectating()){closeModal();return}
@@ -1016,7 +1121,7 @@ document.addEventListener('click',async e=>{
  try{
   if(['submitConfig','ready','resume','join','review','branchScore','pairOut','profile','disconnectDraw'].includes(a))el.disabled=true
   await doAction(a,v,el)
- }catch(e){toast(e.message)}finally{if(el.isConnected&&el.dataset.a!=='ready')el.disabled=false;else if(el.isConnected&&a==='ready'&&room?.[opp(room.me)])el.disabled=false}
+ }catch(e){toast(e.message)}finally{if(!exitIntent&&el.isConnected&&el.dataset.a!=='ready')el.disabled=false;else if(el.isConnected&&a==='ready'&&room?.[opp(room.me)])el.disabled=false}
 })
 document.addEventListener('submit',async e=>{
  e.preventDefault();const sub=e.target.querySelector('button[type="submit"],.gold');if(sub.disabled)return

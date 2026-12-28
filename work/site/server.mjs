@@ -417,6 +417,9 @@ async function rpc(a,id,ip,req,res){
   }
  }
  if(!access(r,id))invalid('你还没有入座',403)
+ // Old clients omit these fields. A delayed confirmation must never act on a new match or seat.
+ if(op==='leave'&&((a.game!=null&&a.game!==r.game)||(a.me!=null&&a.me!==access(r,id))||
+   (a.host!=null&&a.host!==(id===r.owner))))invalid('对局或座位已变化，请重新确认',409)
  if(op==='kickWatch'&&id===r.owner){
   const v=viewers(r).find(v=>v.key===a.key)
   if(!v)invalid('这位棋友已离开')

@@ -124,3 +124,22 @@ test('皮卡鱼实际计算第 14 手后的一步绝杀与独立分支',{skip:!e
  assert.ok((await call(0,'analysis',{...payload,branch:true})).evaluation.terminal)
  await call(1,'analysis',{...payload,branch:true},400)
 })
+
+test('空房解散后旧邀请失效，同一棋手立即重开，换色和随机均有效',async()=>{
+ for(const hostSide of ['red','black','random']){
+  const {room:r}=await call(0,'create',{name:'云',cfg:{...cfg,hostSide}})
+  assert.equal(r.host,true)
+  if(hostSide!=='random')assert.equal(r.me,hostSide)
+  await req(0,r,'leave',{game:'earlier'},409)
+  await req(0,r,'leave',{game:r.game,me:'watch'},409)
+  const waiting=call(0,'wait',{code:r.code,rev:r.rev})
+  await delay(35)
+  assert.equal((await call(0,'leave',{code:r.code,game:r.game})).left,true)
+  assert.ok((await waiting).closed)
+  assert.equal((await call(0,'who')).active,'')
+  await req(0,r,'sync',{},404)
+  await req(1,r,'join',{name:'松'},404)
+ }
+ const {room:r}=await call(0,'create',{name:'云',cfg})
+ await req(0,r,'leave')
+})
