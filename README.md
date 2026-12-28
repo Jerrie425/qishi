@@ -2,7 +2,7 @@
 
 八款桌游共用一个好友大厅。房主选好玩法、人数、用时和初始优势，发送房间链接或二维码，朋友用浏览器入座即可开局。支持手机和电脑。
 
-[下载 Mac 运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.1/qishi-4.1.1-macos-arm64.zip) · [版本与校验文件](https://github.com/Jerrie425/qishi/releases/tag/v4.1.1) · [玩法说明](outputs/棋室-使用说明.md) · [引擎与授权](work/engine/来源与构建.md)
+[下载 Mac 运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.2/qishi-4.1.2-macos-arm64.zip) · [版本与校验文件](https://github.com/Jerrie425/qishi/releases/tag/v4.1.2) · [玩法说明](outputs/棋室-使用说明.md) · [引擎与授权](work/engine/来源与构建.md)
 
 ![棋室的八款游戏入口](docs/lobby.jpg)
 
@@ -29,6 +29,12 @@
 
 ![国际象棋与琉璃五子棋的五套棋具](docs/pieces.jpg)
 
+## 4.1.2 更新
+
+- 点「创建房间」或选择棋种时，会核实大厅留存的棋位。若原房已解散或你已被移出，可以直接创建新房间。「返回」只恢复仍然有效的本人棋位。
+- 加入时关闭弹窗，旧回复不会再打开棋盘、切换棋种或覆盖新输入的房号。若服务器已分配棋位，大厅会出现原房间入口。
+- 加入成功但网络中断时，会读取当前棋位，避免重复提交。若暂时无法核实，联网后自动恢复，也可在大厅手动重试。
+
 ## 4.1.1 更新
 
 - 开房响应丢失时，棋室会按本次请求核对房主身份并找回原房。断网时可在大厅重试核实，无需反复创建。
@@ -47,7 +53,7 @@
 
 ### 使用 Mac 运行包
 
-在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本。将 [完整包](https://github.com/Jerrie425/qishi/releases/tag/v4.1.1) 解压，保留 `work` 和 `outputs` 的相对位置。双击 `outputs/启动象棋.command`，按终端显示的地址打开。停止服务请使用同一目录下的 `关闭象棋.command`。
+在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本。将 [完整包](https://github.com/Jerrie425/qishi/releases/tag/v4.1.2) 解压，保留 `work` 和 `outputs` 的相对位置。双击 `outputs/启动象棋.command`，按终端显示的地址打开。停止服务请使用同一目录下的 `关闭象棋.command`。
 
 运行包包含四个分析引擎、所需权重和对应的第三方许可、源码。包内的 Rapfi 和 KataGo 面向 macOS 26.6 及以上。其他平台需另行准备匹配的引擎。
 
@@ -87,7 +93,7 @@ bash work/bundle-web.sh
 在 `work/site` 下执行。浏览器测试使用独立临时数据库，需让 Node.js 能加载 `playwright` 包。默认使用已安装的 Chrome，设置 `WK=1` 时使用 Playwright WebKit 和手机尺寸。运行前先构建网页，并按需安装对应浏览器。
 
 ```sh
-for test in recovery exit room history analysis; do node "test/browser/$test.cjs" || exit 1; done
+for test in join recovery exit room history analysis; do node "test/browser/$test.cjs" || exit 1; done
 WK=1 node test/browser/exit.cjs
 ```
 
