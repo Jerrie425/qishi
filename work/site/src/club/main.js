@@ -1,7 +1,7 @@
 import {travelAction} from './travel-controls.js'
 import {$,$$,ui,btn,tool,val,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs,save,silence,mute,copy,generate,games,getName,myIcon} from './shared.js'
 import {apply,themeName,themeList} from './themes.js'
-import {pendingCreation} from '../room-creation.js'
+import {pendingSeat} from '../room-creation.js'
 import {header,hall,fetchHome,refreshHall,showActive,withName,profile,nameDialog,submitName,issue,redeem,enterCode,joinDialog,settings,guide,historyPage,showRecords} from './lobby.js'
 import {board,focusCell,destinations} from './board.js'
 import {westMoves,man} from './west.js'
@@ -44,14 +44,32 @@ function back(){
  toHall()
 }
 roomBindings({left:()=>toHall(),closed:toHall,dismissSand:closeSand,sandNotice})
-function choose(k){
- if(!games.includes(k))return
- if(ui.home?.active){
-  const code=ui.home.active
-  return confirmIt('有一间未结束的房间','你在 '+names[ui.home.kind]+' '+human(code)+' 号房。创建新房间前，需要先离开或结束原对局。',()=>enter(code),'返回原房间')
- }
+function startConfig(k){
  if(k==='xiangqi'){location.assign('/xiangqi?setup=1');return}
  close();configure(k);atmosphere()
+}
+async function checkSeat(code,k,confirm=false){
+ const n=++ui.joining
+ const data=await refreshHall(()=>api('who',{resume:code},null,6000))
+ if(n!==ui.joining||ui.page!=='hall'||ui.modal)return
+ if(!data){toast('暂时无法确认棋位，请联网后重试');return}
+ if(!data.active){
+  if(k)startConfig(k)
+  else toast('房间已关闭或你已离开，可以创建新房间。')
+  return
+ }
+ if(confirm){
+  const text='你在 '+names[data.kind]+' '+human(data.active)+' 号房。创建新房间前，需要先离开或结束原对局。'
+  return confirmIt('有一间未结束的房间',text,()=>checkSeat(data.active,k),'返回原房间')
+ }
+ if(data.active!==code||data.room?.code!==code){toast('棋位已变化，请从大厅重新进入。');return}
+ if(data.kind==='xiangqi'){location.assign('/xiangqi?resume='+code);return}
+ enterRoom(data.room)
+}
+function choose(k){
+ if(!games.includes(k))return
+ if(ui.home?.active)return checkSeat(ui.home.active,k,true)
+ startConfig(k)
 }
 const activeState=()=>ui.sand?sandNow():ui.r?.s
 function repaint(){return ui.sand?renderSand():roomBoard()}
@@ -119,6 +137,12 @@ function toggleTheme(n){
 function closeOverlay(){
  if(ui.modal==='leaving')return
  if($('#stage .openingRoom')&&['name','join','redeem'].includes(ui.modal))return toHall()
+ if(ui.modal==='join'){
+  const busy=$('#joinForm')?.inert
+  ui.joining++;close()
+  if(busy)refreshHall()
+  return
+ }
  close()
 }
 async function handle(a,x,el){
@@ -128,7 +152,7 @@ async function handle(a,x,el){
  if(a==='back')return back()
  if(a==='choose')return withName(()=>choose(x))
  if(a==='checkRoom')return refreshHall()
- if(a==='resume'&&ui.home?.active)return enter(ui.home.active)
+ if(a==='resume'&&ui.home?.active)return checkSeat(ui.home.active)
  if(a==='join')return withName(()=>joinDialog())
  if(a==='profile')return profile()
  if(a==='editName')return nameDialog(()=>profile())
@@ -247,7 +271,7 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-a]')
  if(!el||el.disabled||el.dataset.a==='cell'&&performance.now()<drop)return
  const a=el.dataset.a
- const guarded=['make','resume','checkRoom','review','openReview','issue','revoke','join','ok','ready','accept','confirm','share','again'].includes(a)
+ const guarded=['make','choose','resume','checkRoom','review','openReview','issue','revoke','join','ok','ready','accept','confirm','share','again'].includes(a)
  if(guarded)el.disabled=true
  run(async()=>{try{await handle(a,el.dataset.v,el)}finally{if(guarded&&el.isConnected)el.disabled=false}})
 })
@@ -323,7 +347,13 @@ async function boot(){
  const params=new URLSearchParams(location.search),code=params.get('room'),game=params.get('game'),rid=params.get('review'),watch=params.get('watch')==='1'
  if(rid){await review(rid);return}
  if(params.has('history'))return records()
- if(!code&&game&&pendingCreation())return toHall()
+ const resume=params.get('resume')
+ if(!code&&resume&&getName()){
+  const data=await api('who',{resume},null,6000)
+  if(data.room?.code===resume&&data.kind!=='xiangqi')return enterRoom(data.room)
+  return toHall('原棋位已变化，请查看大厅。',data)
+ }
+ if(!code&&game&&pendingSeat())return toHall()
  if(game&&games.includes(game)&&game!=='xiangqi'&&getName()){configure(game);atmosphere();return}
  if(code||game&&games.includes(game)){
   // Go directly to the invitation. Do not fetch six posters or historical

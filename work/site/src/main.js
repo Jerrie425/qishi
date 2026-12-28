@@ -1,4 +1,5 @@
-import {createRoom,lobbyLookup,pendingCreation,clearCreation} from './room-creation.js'
+import {joinRoom} from './room-join.js'
+import {createRoom,lobbyLookup,pendingSeat,clearSeatCheck} from './room-creation.js'
 import {cursor,updated} from './room-updates.js'
 import {pager,recordsLoader} from './history.js'
 import {blocked,analysisError,runAnalysis,withProgress} from './analysis-progress.js'
@@ -128,9 +129,12 @@ function entry(){
 function showActive(uncertain=false){
  const slot=$('#activeGame')
  if(!slot)return
+ const state=active||(uncertain?'retry':pendingSeat()?'pending':'empty')
+ if(slot.dataset.state===state)return
+ slot.dataset.state=state
  const entry=active?btn('resume','回到对局 · '+roomText(active),'gold primary','board'):
   uncertain?btn('checkRoom','房间状态待确认 · 重试','outline primary'):
-  pendingCreation()?btn('checkRoom','正在核实开房结果…','outline primary'):''
+  pendingSeat()?btn('checkRoom','正在核实房间状态…','outline primary'):''
  slot.innerHTML=entry
  const create=$('[data-a=create]')
  create.className=(active?'outline':'gold')+' primary'
@@ -141,7 +145,22 @@ function updateActive(data){
  showActive()
 }
 const checkActive=lobbyLookup(()=>api('who',{},null,6000),updateActive,()=>showActive(true))
-function refreshLobby(){if(page==='lobby')return checkActive($('#activeGame'))}
+function refreshLobby(lookup){if(page==='lobby')return checkActive($('#activeGame'),lookup)}
+async function resumeSeat(create=false){
+ const code=active,intent=++joining
+ if(!code){if(create)openConfig();return}
+ const data=await refreshLobby(()=>api('who',{resume:code},null,6000))
+ if(page!=='lobby'||modalKind||intent!==joining)return
+ if(!data){toast('暂时无法确认棋位，请联网后重试');return}
+ if(!data.active){
+  if(create)openConfig()
+  else toast('房间已关闭或你已离开，可以创建新房间。')
+  return
+ }
+ if(data.active!==code||data.room?.code!==code){toast('棋位已变化，请从大厅重新进入。');return}
+ if(data.kind!=='xiangqi'){location.assign('/?resume='+code);return}
+ bindRoom(data.room)
+}
 function lobby(known){
  joining++
  closeModal();stopPoll();closeSand(false);room=null;review=null;editing=false;codeArg='';watchArg=false;history.replaceState(null,'',location.pathname)
@@ -151,8 +170,7 @@ function lobby(known){
  ${btn('create','创建房间',active?'outline primary':'gold primary','board')}
  ${btn('join','加入房间','outline primary','link')}
  <div class="hallLinks">${btn('history','历史记录','subprimary','book')}<i></i>${btn('profile','我的战绩','subprimary','bars')}</div><a class="clubBack" href="/">${icon('back',15)} 全部棋种</a></section>`
- if(known)updateActive(known)
- else{showActive();refreshLobby()}
+ showActive();refreshLobby(known?()=>known:undefined)
 }
 function connectionPanel(code,watch,attempt){
  go('connecting');header()
@@ -193,17 +211,17 @@ async function boot(fresh=false){
  if(gameId){try{await openReview(gameId);return}catch(e){toast(e.message)}}
  if(fresh){lobby();return}
  try{
-  const who=await api('who',{},null,6000);active=who.active
-  if(active)clearCreation()
-  const prev=sessionStorage.getItem('room')
-  if(prev&&prev===active){await enterInvite(prev,false);return}
-  if(!active&&!pendingCreation()&&new URLSearchParams(location.search).has('setup')){history.replaceState(null,'',location.pathname);openConfig();return}
-  return lobby(pendingCreation()&&!active?null:who)
+  const prev=new URLSearchParams(location.search).get('resume')||sessionStorage.getItem('room')
+  const who=await api('who',prev?{resume:prev}:{},null,6000);active=who.active
+  if(active)clearSeatCheck()
+  if(prev&&who.room?.code===prev&&who.kind==='xiangqi'){bindRoom(who.room);return}
+  if(!active&&!pendingSeat()&&new URLSearchParams(location.search).has('setup')){history.replaceState(null,'',location.pathname);openConfig();return}
+  return lobby(pendingSeat()&&!active?null:who)
  }catch(e){toast(e.message)}
  lobby()
 }
 function showJoin(code='',watch=false,locked=false){
- joinWatch=watch
+ joining++;joinWatch=watch
  const field=$('#joinForm input[type=password]')?.value||''
  modal('join',locked?'输入房间密码':'加入房间',`<form id="joinForm">
  <div class="seg joinTabs">${['入座对弈','好友观战'].map((t,i)=>btn('joinMode',t,Boolean(i)===watch?'on':'','','data-v="'+i+'"')).join('')}</div>
@@ -259,7 +277,7 @@ async function adopt(code){
  const value=await api('pairRedeem',{pairCode:code})
  identity=value.device
  db.setItem('chess_token',identity);db.setItem('chess_name',value.name);db.setItem('chess_seal',value.icon)
- active=value.active;clearCreation();closeModal()
+ active=value.active;clearSeatCheck();closeModal()
  codeArg='';watchArg=false;sessionStorage.removeItem('room')
  lobby(value)
  if(active)await join(active)
@@ -404,22 +422,31 @@ function bindRoom(r){
  go('room');drawRoom();watch(syncId)
 }
 async function join(code,watch=false,password='',joinId=++joining){
- const scope=syncId
+ const scope=syncId,form=$('#joinForm')
+ const current=()=>joinId===joining&&scope===syncId&&(!form||form.isConnected)
  try{
-  const data=await api(watch?'spectate':'join',{code,name:getName(),icon:myIcon(),password})
-  if(joinId!==joining||scope!==syncId)return
+  const data=await joinRoom({api,op:watch?'spectate':'join',params:{code,name:getName(),icon:myIcon(),password},
+   form,current,refresh:refreshLobby,unconfirmed:()=>{
+    lobby();toast(watch?'观战连接中断，请重新进入。':'暂时无法确认入座结果，联网后会自动核实。',4200)
+   }})
+  if(!data||!current())return
   if(data.clubRoute){location.assign('/?room='+encodeURIComponent(code)+(watch?'&watch=1':''));return}
   bindRoom(data.room)
  }catch(e){
-  if(joinId!==joining||scope!==syncId)return
+  if(!current())return
   if(e.status===401||e.status===409&&e.message.includes('观战')){
    if(page==='entry'||page==='connecting'||!main.firstElementChild)lobby()
    showJoin(code,e.status===409?true:watch,e.status===401)
    if(e.status===409||password)toast(e.message)
    return
   }
-  if(e.status===404&&code===active){active='';if(sessionStorage.getItem('room')===code)sessionStorage.removeItem('room');lobby()}
+  if([403,404].includes(e.status)&&code===active){
+   active=''
+   if(sessionStorage.getItem('room')===code)sessionStorage.removeItem('room')
+   showActive()
+  }
   if(page==='entry'&&getName())lobby()
+  else if([400,403,404,409].includes(e.status))refreshLobby()
   throw e
  }
 }
@@ -1088,6 +1115,12 @@ async function doAction(a,v,el){
  }
  switch(a){
   case 'shade':case 'close':
+   if(modalKind==='join'){
+    const busy=$('#joinForm')?.inert
+    joining++;closeModal()
+    if(busy)refreshLobby()
+    return
+   }
    if(modalKind==='result'&&spectating()){closeModal();return}
    if(modalKind==='result'){closeModal();const p=$('.opbar');if(p)p.innerHTML=btn('result','对局结果','gold primary')+btn('review','复盘','outline','','data-v="'+room.game+'"');return}
    closeModal();break
@@ -1146,10 +1179,10 @@ async function doAction(a,v,el){
   case 'retryInvite':await enterInvite(codeArg||sessionStorage.getItem('room'),watchArg);break
   case 'home':lobby();break
   case 'back':await leaveRoom();break
-  case 'create':if(active)await join(active);else openConfig();break
+  case 'create':await resumeSeat(true);break
   case 'join':showJoin('',!!active);break
   case 'checkRoom':await refreshLobby();break
-  case 'resume':if(active)await join(active);break
+  case 'resume':await resumeSeat();break
   case 'edit':openConfig();break
   case 'resetCfg':cfg=defaults();usePass=keepPass=false;draftPass='';drawSetup();break
   case 'cfg':{const [key,x]=v.split('.');if(key==='give'&&cfg.give!==x)cfg.remove=cfg.remove.map(n=>89-n);cfg[key]=x;drawSetup();break}
@@ -1229,7 +1262,7 @@ document.addEventListener('click',async e=>{
  const {a,v}=el.dataset
  if(a==='shade'&&e.target!==el)return
  try{
-  if(['submitConfig','ready','resume','checkRoom','join','review','branchScore','pairOut','profile','disconnectDraw'].includes(a))el.disabled=true
+  if(['submitConfig','ready','create','resume','checkRoom','join','review','branchScore','pairOut','profile','disconnectDraw'].includes(a))el.disabled=true
   await doAction(a,v,el)
  }catch(e){toast(e.message)}finally{if(!exitIntent&&el.isConnected&&el.dataset.a!=='ready')el.disabled=false;else if(el.isConnected&&a==='ready'&&room?.[opp(room.me)])el.disabled=false}
 })

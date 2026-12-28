@@ -341,7 +341,10 @@ async function rpc(a,id,ip,req,res){
  if(op==='who'){
   const r=occupied(id)||club.occupied(id)
   const result={active:r?.code||'',kind:r?(r.cfg.kind||'xiangqi'):'',inviteOrigin:localInvite(req)}
-  if(sameCreation(r,id,creationId(a.creation)))result.room=r.cfg.kind?club.view(r,id):view(r,id)
+  // A resume lookup can only return the caller's current active seat. Never
+  // claim a vacant seat or convert a spectator into a player via a stale link.
+  if(sameCreation(r,id,creationId(a.creation))||r&&a.resume===r.code)
+   result.room=r.cfg.kind?club.view(r,id):view(r,id)
   return result
  }
  if(op==='history')return club.archive.page(id,a,true)

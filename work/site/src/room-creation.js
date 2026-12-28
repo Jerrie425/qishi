@@ -1,38 +1,63 @@
 // The request identifier stays in memory. A tab only needs the submission time
 // to recheck the player's seat after a reload. Never store the room password.
 const pendingKey='chess_creating'
-export function pendingCreation(){
+export function pendingSeat(){
  const t=Number(sessionStorage.getItem(pendingKey))
  return t&&Date.now()-t<60000?t:0
 }
-export function clearCreation(stamp){
+export function clearSeatCheck(stamp){
  if(stamp==null||Number(sessionStorage.getItem(pendingKey))===stamp)sessionStorage.removeItem(pendingKey)
 }
 
-// Watch for a create that reached the service after the user had gone back.
-// Successful lookups always come from the current player's server-side seat.
+export function beginSeatCheck(){
+ const stamp=Math.max(Date.now(),pendingSeat()+1)
+ sessionStorage.setItem(pendingKey,String(stamp))
+ return stamp
+}
+
+// Late results can update a hall only while its original container is mounted.
+// Recheck visible return links so closures and removals in another tab expire.
 export function lobbyLookup(load,paint,failed){
- let revision=0,timer
- return async function refresh(container,attempt=0){
+ let revision=0,timer,foreground
+ return async function refresh(container,lookup=load,attempt=0){
   if(!container)return
+  // A late join, online event or visibility change must not supersede an
+  // explicit click on Resume. A newer explicit request still takes priority.
+  if(lookup===load&&foreground?.container===container){
+   foreground.recheck=true
+   return
+  }
+  foreground=lookup===load?null:{container,recheck:false}
   clearTimeout(timer)
-  const seq=++revision,stamp=pendingCreation()
+  const seq=++revision,stamp=pendingSeat()
   const current=()=>seq===revision&&container.isConnected
   let data
-  try{data=await load()}
+  try{data=await lookup()}
   catch{
    if(!current())return
    failed()
+  }finally{
+   if(seq===revision){
+    // Merge refreshes received during a resume lookup. Let its caller finish
+    // navigating first, then read the latest seat if this hall is still open.
+    if(foreground?.recheck)setTimeout(()=>{if(current())refresh(container)},0)
+    foreground=null
+   }
   }
   if(!current())return
   if(data){
-   if(data.active)clearCreation(stamp)
+   if(data.active)clearSeatCheck(stamp)
    paint(data)
-   if(data.active||!stamp)return
+   if(data.active){
+    timer=setTimeout(()=>{if(current()&&!document.hidden)refresh(container)},15000)
+    return data
+   }
+   if(!stamp)return data
   }
   const delay=[800,1800,4000,9000][attempt]
-  if(delay)timer=setTimeout(()=>{if(current())refresh(container,attempt+1)},delay)
-  else if(data){clearCreation(stamp);paint(data)}
+  if(delay)timer=setTimeout(()=>{if(current())refresh(container,load,attempt+1)},delay)
+  else if(data){clearSeatCheck(stamp);paint(data)}
+  return data
  }
 }
 
@@ -44,8 +69,7 @@ export async function createRoom({api,params,kind,form,button,refresh,toLobby}){
  const samePlayer=()=>localStorage.getItem('chess_token')===token
  const current=()=>samePlayer()&&form.isConnected
  const creation=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
- const stamp=Date.now(),label=button.innerHTML
- sessionStorage.setItem(pendingKey,String(stamp))
+ const stamp=beginSeatCheck(),label=button.innerHTML
  form.inert=true
  button.textContent='正在创建房间…'
  button.setAttribute('aria-busy','true')
@@ -56,11 +80,11 @@ export async function createRoom({api,params,kind,form,button,refresh,toLobby}){
    const result=await api('create',{...params,creation},null,10000)
    if(!result?.room?.host||!result.room.code)throw Error('未收到房间号')
    room=result.room
-   clearCreation(stamp)
+   clearSeatCheck(stamp)
   }catch(e){
    clearTimeout(timer)
    if(e.status&&e.status<500&&![400,408,409].includes(e.status)){
-    clearCreation(stamp)
+    clearSeatCheck(stamp)
     if(current())throw e
     return
    }
@@ -74,7 +98,7 @@ export async function createRoom({api,params,kind,form,button,refresh,toLobby}){
     return
    }
    if(found.active){
-    clearCreation(stamp)
+    clearSeatCheck(stamp)
     if(found.kind!==kind||!found.room?.host||found.room.code!==found.active){
      returnedToLobby=true
      toLobby(found,'已有未结束的房间，请从大厅返回。')
@@ -82,7 +106,7 @@ export async function createRoom({api,params,kind,form,button,refresh,toLobby}){
     }
     room=found.room
    }else{
-    if(e.status===400||e.status===409){clearCreation(stamp);throw e}
+    if(e.status===400||e.status===409){clearSeatCheck(stamp);throw e}
     throw Error('暂未找到已建房间，请检查网络后重试。')
    }
   }

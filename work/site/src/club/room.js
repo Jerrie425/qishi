@@ -11,7 +11,8 @@ import {area} from './grid.js'
 import {arrive} from './star.js'
 import {layoutFor,validateLayout,preset,forces,field,ranks,coordArmy} from './army.js'
 import {board} from './board.js'
-import {header,joinDialog} from './lobby.js'
+import {header,joinDialog,refreshHall} from './lobby.js'
+import {joinRoom} from '../room-join.js'
 import {moveFx,finale,clearEnd,atmosphere} from './motion.js'
 const actionKey=(r)=>r.game+':'+r.rev
 const canSeat=r=>r.me>=0&&!protectedSeat(r.s,r.me)
@@ -408,20 +409,29 @@ export async function enter(code,watch=false,password='',seat){
  if(match){watch=watch||/[?&]watch=1/.test(code);code=match[1]}
  code=code.replace(/\s/g,'')
  if(!/^\d{6}$/.test(code))throw Error('请输入六位房间号')
- const n=++ui.joining
- const info=await api('find',{code})
- if(n!==ui.joining)return
- if(info.kind==='xiangqi'){location.assign('/xiangqi?room='+code+(watch?'&watch=1':''));return}
- if(!info.member){
-  if(info.watch&&!info.open&&!watch){joinDialog(code,info,true,'棋位已满，可进入观战席');return}
-  if(info.locked&&!password){joinDialog(code,info,watch);return}
+ const n=++ui.joining,form=$('#joinForm'),scope=session
+ const current=()=>n===ui.joining&&session===scope&&(!form||form.isConnected)
+ let info
+ const prepare=data=>{
+  info=data
+  if(info.kind==='xiangqi'){location.assign('/xiangqi?room='+code+(watch?'&watch=1':''));return false}
+  if(!info.member){
+   if(info.watch&&!info.open&&!watch){joinDialog(code,info,true,'棋位已满，可进入观战席');return false}
+   if(info.locked&&!password){joinDialog(code,info,watch);return false}
+  }
+  return true
  }
  try{
-  const {room}=await api('join',{code,...me(),password,watch,seat})
-  if(n===ui.joining)enterRoom(room)
+  const result=await joinRoom({api,params:{code,...me(),password,watch,seat},form,current,prepare,
+   refresh:refreshHall,unconfirmed:()=>{
+    if(ui.page==='room'){resync();toast('正在核实棋位…');return}
+    callbacks.closed?.(watch?'观战连接中断，请重新进入。':'暂时无法确认入座结果，联网后会自动核实。')
+   }})
+  if(result&&current())enterRoom(result.room)
  }catch(e){
-  if(n!==ui.joining)return
+  if(!current())return
   if(e.status===401){joinDialog(code,{...info,locked:true},watch,e.message);return}
+  if([400,403,404,409].includes(e.status))refreshHall()
   throw e
  }
 }
