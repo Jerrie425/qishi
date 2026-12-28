@@ -97,7 +97,7 @@ export async function copy(value){
  toast('已复制')
 }
 export async function api(op,args={},signal){
- const wait=op==='wait',c=new AbortController(),t=Date.now(),timer=setTimeout(()=>c.abort(),wait?23600:45000)
+ const wait=op==='wait',c=new AbortController(),t=Date.now(),timer=setTimeout(()=>c.abort(),wait?23600:op==='sync'?7000:op==='leave'?9000:op==='ready'?10000:45000)
  const abort=()=>c.abort()
  if(signal?.aborted)abort()
  else signal?.addEventListener('abort',abort,{once:true})

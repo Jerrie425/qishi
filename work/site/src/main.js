@@ -49,7 +49,7 @@ const roomText=code=>code.slice(0,3)+' '+code.slice(3)
 const human=(n)=>n<10?'0'+n:String(n)
 function toast(msg,ttl=2750){const box=$('#notice');box.textContent=msg;box.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.remove('visible'),ttl)}
 async function api(op,data={},signal,timeout=35000){
- const finish=op==='wait'?null:actionStart()
+ const scope=syncId,finish=op==='wait'?null:actionStart()
  const t=Date.now(),ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),timeout)
  const abort=()=>ctrl.abort()
  if(signal?.aborted)abort()
@@ -60,6 +60,7 @@ async function api(op,data={},signal,timeout=35000){
   json=await res.json()
  }catch(e){if(signal?.aborted)throw e;throw Error('网络连接中断，请重试')}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);finish?.()}
  if(!res.ok)throw analysisError(json,res)
+ if(scope!==syncId)return json
  if(op!=='wait'&&op!=='analysis'&&Date.now()-t<4500)serverDelta=json.now-(t+Date.now())/2
  if(typeof json.inviteOrigin==='string'&&json.now>=lastOriginAt){
   lastOriginAt=json.now
@@ -145,11 +146,15 @@ let joining=0
 async function enterInvite(code,watch,attempt=0){
  const intent=++joining
  connectionPanel(code,watch,attempt)
- try{await join(code,watch)}
+ try{await join(code,watch,'',intent)}
  catch(e){
   if(page!=='connecting'||joining!==intent)return
   if(e.status&&e.status<500){
-   if(e.message.includes('请先退出'))try{active=(await api('who')).active}catch{}
+   if(e.message.includes('请先退出')){
+    const who=await api('who').catch(()=>null)
+    if(page!=='connecting'||joining!==intent)return
+    if(who)active=who.active
+   }
    lobby();toast(e.message);return
   }
   const msg=$('#joinStatus'),actions=$('#connectActions')
@@ -363,12 +368,15 @@ function bindRoom(r){
  history.replaceState(null,'','?room='+r.code+(spectating()?'&watch=1':''));sessionStorage.setItem('room',r.code)
  go('room');drawRoom();watch(syncId)
 }
-async function join(code,watch=false,password=''){
+async function join(code,watch=false,password='',joinId=++joining){
+ const scope=syncId
  try{
   const data=await api(watch?'spectate':'join',{code,name:getName(),icon:myIcon(),password})
+  if(joinId!==joining||scope!==syncId)return
   if(data.clubRoute){location.assign('/?room='+encodeURIComponent(code)+(watch?'&watch=1':''));return}
   bindRoom(data.room)
  }catch(e){
+  if(joinId!==joining||scope!==syncId)return
   if(e.status===401||e.status===409&&e.message.includes('观战')){
    if(page==='entry'||page==='connecting'||!main.firstElementChild)lobby()
    showJoin(code,e.status===409?true:watch,e.status===401)
@@ -593,7 +601,10 @@ function player(r,c,wait=false){
   ${wait?'<span class="rdy '+(p?.ready?'ok':'')+'">'+(p?(p.ready?'已准备':'未准备'):'待入座')+'</span>':'<div class="clock" data-clock="'+c+'">'+formatTime(r.left?.[c])+'</div>'}
  </div>`
 }
-const roomHeader=()=>header(btn('roomInfo','<span>'+(spectating()?'观战':'好友房')+'</span> '+roomText(room.code)+icon('chev',16),'roomCode','','aria-label="房间菜单 '+roomText(room.code)+'"'),spectating()?'退出观战':room.status==='waiting'?(room.host?'解散房间':'退出房间'):'返回大厅')
+const roomHeader=()=>{
+ header(btn('roomInfo','<span>'+(spectating()?'观战':'好友房')+'</span> '+roomText(room.code)+icon('chev',16),'roomCode','','aria-label="房间菜单 '+roomText(room.code)+'"'),spectating()?'退出观战':room.status==='waiting'?(room.host?'解散房间':'退出房间'):'返回大厅')
+ if(room.status==='waiting'||spectating())head.querySelector('.back').classList.add('roomExit')
+}
 function drawRoom(animate=false,keep=null){
  const r=room,viewer=spectating(),c=viewer?(viewingBlack?'black':'red'):r.me,h=opp(c),waiting=r.status==='waiting',done=r.status==='ended'
  roomHeader()

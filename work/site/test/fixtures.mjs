@@ -61,8 +61,8 @@ export async function fixture(t,env={}){
  const rpc=async(op,p={},status=200,token=who)=>{
   const r=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json','X-Player':token},body:JSON.stringify({op,...p})})
   const json=await r.json()
-  assert.equal(r.status,status,op+' '+(json.error||''))
-  if(status===429){
+  if(status!==null||r.status!==429)assert.equal(r.status,status??200,op+' '+(json.error||''))
+  if(r.status===429){
    assert.equal(+r.headers.get('Retry-After'),json.retryAfter)
    assert.ok(json.retryAfter>0&&json.retryAfter<=60)
   }

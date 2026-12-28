@@ -248,6 +248,8 @@ export function createClub(ctx){
  function action(r,id,a,op){
   const p=place(r,id)
   if(op==='leave'){
+   requireOk((a.game==null||a.game===r.game)&&(a.me==null||a.me===p)&&
+    (a.host==null||a.host===(r.owner===id)),'对局或座位已变化，请重新确认',409)
    if(p<0){unregister(r,id);wake(r);return {left:true}}
    requireOk(r.status!=='playing'||protectedSeat(r.s,p),'请先结束当前对局')
    if(r.status==='waiting'){

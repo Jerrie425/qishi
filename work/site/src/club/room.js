@@ -17,7 +17,7 @@ const actionKey=(r)=>r.game+':'+r.rev
 const canSeat=r=>r.me>=0&&!protectedSeat(r.s,r.me)
 const owns=r=>r.players[r.me]
 const gone=r=>!r||ui.r?.code!==r.code
-let session=0,controller=null,tick=null,watchdog=0
+let session=0,controller=null,tick=null,watchdog=0,departure=null
 let callbacks={}
 export function roomBindings(f){callbacks=f}
 function network(lost){
@@ -25,6 +25,7 @@ function network(lost){
  $('#offline').textContent=lost?'连接中断，正在重连…':''
 }
 export function stopRoom(){
+ clearDeparture()
  session++;ui.pending=false;controller?.abort();controller=null;clearInterval(tick);clearTimeout(watchdog);network(false)
 }
 export function roomURL(r,watch=false){
@@ -237,6 +238,7 @@ function ingest(r,initial=false){
  const ended=old&&r.status==='ended'&&before.status!=='ended'
  const started=old&&before.status==='waiting'&&r.status==='playing'
  ui.r=r
+ if(departure&&!sameSeat(departure))cancelDeparture()
  if(!ui.sand&&(changed||started||initial||r.s.scoring))resetSelection()
  if(initial||!old||before.me!==r.me||before.status==='waiting'&&r.cfg.count!==before.cfg.count){
   ui.flip=r.cfg.kind==='chess'&&r.me===1;ui.manual=false;ui.zoom=false
@@ -274,7 +276,7 @@ async function reconnect(id,fast=false){
   try{
    const a=await api(fast?'sync':'wait',{code,rev,...(!fast?cursor(ui.r):{})},req.signal)
    if(session!==id)return
-   if(a.closed){callbacks.closed?.('房间已关闭或你已被移出');return}
+   if(a.closed){if(departure)callbacks.left?.();else callbacks.closed?.('房间已关闭或你已被移出');return}
    if(a.delta){
     const next=updated(ui.r,a.delta)
     if(!next){fast=true;continue}
@@ -288,6 +290,7 @@ async function reconnect(id,fast=false){
    if(session!==id)return
    if(req.signal.aborted){fast=true;continue}
    if([403,404].includes(e.status)){
+    if(departure){callbacks.left?.();return}
     if(ui.r?.me===-1&&e.status===403){callbacks.closed?.('观战连接中断，请重新进入房间');return}
     callbacks.closed?.(e.message);return
    }
@@ -316,9 +319,66 @@ export function enterRoom(r){
  reconnect(session)
 }
 export function resync(){if(ui.r)controller?.abort()}
+function clearDeparture(){
+ clearTimeout(departure?.timer)
+ departure=null
+}
+function sameSeat(x){
+ const r=ui.r
+ return x===departure&&x.session===session&&r?.code===x.code&&r.game===x.game&&r.me===x.me&&r.host===x.host&&
+  (r.me===-1||r.status==='waiting')
+}
+function cancelDeparture(){
+ clearDeparture()
+ if(ui.modal==='leaving')close()
+ toast(ui.r?.status==='playing'?'对局已开始，已取消退出。可暂回棋室。':'对局或座位已变化，请重新确认。',4200)
+}
+async function leaveWaiting(x){
+ if(!sameSeat(x))return
+ const {code,game,me,host}=x
+ const title=me===-1?'退出观战':host?'解散房间':'退出房间'
+ const busy=host?'正在解散…':'正在退出…'
+ if(x.queued==null){
+  dialog('leaving',title,`<p class="hint" role="status">${ui.pending?'正在等待上一项操作完成…':busy}</p>
+   ${btn('leaving',busy,'primary wide','','aria-busy="true" disabled')}`)
+  $('#over .modal [data-a=close]').disabled=true
+ }
+ x.queued=!!ui.pending
+ if(x.queued)return
+ const text=$('#over [role=status]')
+ if(text)text.textContent=busy
+ x.timer=setTimeout(()=>{if(sameSeat(x)&&text)text.textContent='正在核实房间状态…'},3000)
+ try{
+  const answer=await api('leave',{code,game,me,host,rev:ui.r.rev})
+  if(!sameSeat(x))return
+  if(answer.left)return callbacks.left?.()
+ }catch{
+  // The server may already have removed the seat. Check before retrying.
+ }finally{clearTimeout(x.timer)}
+ if(!sameSeat(x))return
+ if(text)text.textContent='正在核实房间状态…'
+ let known=false
+ try{
+  const a=await api('sync',{code})
+  if(!sameSeat(x))return
+  ingest(a.room);known=true
+ }catch(e){
+  if(!sameSeat(x))return
+  if(e.status===403||e.status===404)return callbacks.left?.()
+ }
+ if(!sameSeat(x))return
+ clearDeparture()
+ confirmIt(title,known?'你仍在房间内，可以重试。':'暂时无法确认是否退出。房号已保留，请联网后重试。',
+  ()=>{if(session===x.session&&ui.r?.game===game&&ui.r.me===me)return change('leave')},'重试')
+}
 export async function change(op,args={}){
  const r=ui.r
- if(!r||ui.pending)return
+ if(!r||departure)return
+ if(op==='leave'&&(r.status==='waiting'||r.me===-1)){
+  departure={session,code:r.code,game:r.game,me:r.me,host:r.host}
+  return leaveWaiting(departure)
+ }
+ if(ui.pending)return
  ui.pending=true
  const id=session
  try{
@@ -335,7 +395,12 @@ export async function change(op,args={}){
   return ui.r
  }catch(e){
   if(id===session){resync();throw e}
- }finally{if(session===id)ui.pending=false}
+ }finally{
+  if(session===id){
+   ui.pending=false
+   if(departure?.queued)await leaveWaiting(departure)
+  }
+ }
 }
 export async function enter(code,watch=false,password='',seat){
  code=String(code).trim()
@@ -355,6 +420,7 @@ export async function enter(code,watch=false,password='',seat){
   const {room}=await api('join',{code,...me(),password,watch,seat})
   if(n===ui.joining)enterRoom(room)
  }catch(e){
+  if(n!==ui.joining)return
   if(e.status===401){joinDialog(code,{...info,locked:true},watch,e.message);return}
   throw e
  }

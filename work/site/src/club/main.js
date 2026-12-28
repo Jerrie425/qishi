@@ -114,6 +114,7 @@ function toggleTheme(n){
  sound('clack',.56)
 }
 function closeOverlay(){
+ if(ui.modal==='leaving')return
  if($('#stage .openingRoom')&&['name','join','redeem'].includes(ui.modal))return toHall()
  close()
 }
@@ -307,6 +308,7 @@ document.addEventListener('keydown',e=>{
 })
 window.addEventListener('storage',e=>{if(e.key==='chess_token'&&e.newValue!==e.oldValue)location.reload()})
 window.addEventListener('online',resync)
+window.addEventListener('offline',resync)
 window.addEventListener('pageshow',e=>{if(e.persisted){resync();if(ui.page==='hall')fetchHome().catch(fail)}})
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){clearEnd(true);return}

@@ -871,3 +871,8 @@ body[data-theme="4"]{--felt:#23406d;--deepfelt:#102348;--sky-color:#122445}
 .dayPicker input[data-empty=true]:not(:focus){color:transparent}
 .dayPicker input[data-empty=true]:not(:focus)::-webkit-date-and-time-value{color:transparent}
 .dayPicker input[data-empty=true]:not(:focus)+span{display:flex}
+@media(max-width:560px){
+ body[data-page="room"] .tools .back.roomExit{font-size:.96rem;white-space:nowrap;min-height:40px;padding:0 .25rem 0 .7rem;color:var(--gold)}
+ .tools .roomExit svg{display:none}
+}
+@media(max-width:350px){body[data-page="room"] .tools .back.roomExit{font-size:13px;padding-left:7px}.roomCode{letter-spacing:0}}

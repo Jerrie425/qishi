@@ -42,6 +42,8 @@ session(async({make,url})=>{
  }
  await open(h,'松')
  const first=await create('red',true)
+ assert.ok(await h.locator('.roomExit').evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>11))
+ if(process.env.QA_CAPTURE)await h.screenshot({path:process.env.QA_CAPTURE+(process.env.WK?'/wk':'/chrome')+'-exit.jpg',scale:'css',quality:91})
  assert.equal(await h.locator('.qrcode').isVisible(),false)
  assert.equal(await h.locator('[data-a=copyLink]').isVisible(),false)
  await visible(h,'.localOnly')
@@ -56,11 +58,11 @@ session(async({make,url})=>{
  await exit(h)
  const status=await h.locator('[role=dialog]').textContent({timeout:350}).catch(()=>'')
  ready.release()
- await h.waitForTimeout(550)
+ await hall(h)
  console.log('准备请求延迟后，确认时有进度',/正在|等待/.test(status),'退出请求数',leaves)
  assert.equal(leaves,1,'准备请求进行中确认退出被忽略')
  assert.match(status,/正在|等待/)
- await hall(h);await hall(g);await h.unrouteAll()
+ await hall(g);await h.unrouteAll()
  console.log('PASS 准备中确认退出')
  for(const side of ['black','random','red']){
   const query=await create(side)
@@ -85,7 +87,7 @@ session(async({make,url})=>{
  // Race long-poll closure against the leave reply in both orders. A delayed reply
  // must not clear a newly created game's URL or session storage.
  for(const first of ['wait','leave','lost']){
-  const delayed=hold()
+  const delayed=hold(),blocked=hold(),returned=hold()
   let intercepted=false
   await h.route('**/api',async r=>{
    const kind=op(r.request())
@@ -94,8 +96,10 @@ session(async({make,url})=>{
    if(first==='lost'&&kind==='leave')return r.abort()
    if(!intercepted&&((first==='wait'&&kind==='leave')||
       (first!=='wait'&&kind==='wait'&&(await response.json()).closed))){
-    intercepted=true
+    intercepted=true;blocked.release()
     await delayed.barrier
+    await r.fulfill({response}).catch(()=>{})
+    returned.release();return
    }
    await r.fulfill({response}).catch(()=>{})
   })
@@ -105,9 +109,9 @@ session(async({make,url})=>{
   assert.equal(leaves,count+1)
   const query=await create()
   assert.notEqual(query,old)
-  assert.ok(intercepted,'未覆盖目标响应顺序 '+first)
+  await Promise.race([blocked.barrier,new Promise((_,err)=>setTimeout(()=>err(Error('未覆盖目标响应顺序 '+first)),3000).unref())])
   delayed.release()
-  await h.waitForTimeout(280)
+  await returned.barrier
   assert.equal(new URL(h.url()).search,query)
   assert.equal(await h.evaluate(()=>sessionStorage.getItem('room')),query.slice(6))
   await h.unrouteAll();await exit(h);await hall(h)
@@ -125,6 +129,7 @@ session(async({make,url})=>{
  await visible(h,'[data-a=ok]:disabled')
  await h.keyboard.press('Escape')
  await h.getByText('正在核实房间状态…',{exact:true}).waitFor()
+ if(process.env.QA_CAPTURE)await h.screenshot({path:process.env.QA_CAPTURE+(process.env.WK?'/wk':'/chrome')+'-exit-progress.jpg',scale:'css',quality:91})
  assert.equal(leaves,count+1)
  slow.release()
  await hall(h);await h.unrouteAll()
