@@ -1,5 +1,6 @@
 import {isDice,retireDice,playDice,canRetract} from './src/club/dice.js'
 import {layoutFor,maskArmy,armyStart,retireArmy,validateLayout} from './src/club/army.js'
+import {creationId,sameCreation} from './creation.mjs'
 import {openArchives} from './archives.mjs'
 import {randomUUID,randomInt,createHash} from 'node:crypto'
 import {validate,initial,play,key,rebuild,markDead,scored,timeout,rotate,protectedSeat,actionOf,names} from './src/club/rules.js'
@@ -125,7 +126,9 @@ export function createClub(ctx){
   return {active:current?.code||'',kind:current?(current.cfg.kind||'xiangqi'):'',stats:archive.stats(id)}
  }
  function create(id,a){
-  requireOk(!busy(id),'你还有未结束的房间，请先返回原房间')
+  const key=creationId(a.creation),existing=occupied(id)
+  if(sameCreation(existing,id,key)&&existing.cfg.kind===a.cfg?.kind)return {room:view(existing,id)}
+  requireOk(!existing&&!legacyBusy(id),'你还有未结束的房间，请先返回原房间')
   requireOk(rooms.size<1200,'房间已满，请稍后再试')
   const cfg=rules(()=>validate(a.cfg))
   arrange(cfg)
@@ -133,7 +136,7 @@ export function createClub(ctx){
   do{code=String(randomInt(100000,1000000))}while(rooms.has(code)||legacy.has(code))
   const players=Array(cfg.count).fill(null),host=cfg.hostSeat<0?randomInt(cfg.count):cfg.hostSeat
   players[host]=seat(a,id,ctx)
-  const r={...roomState(cfg),code,players,rev:0,owner:id,excluded:[],lock:roomPassword(a.password)}
+  const r={...roomState(cfg),code,players,rev:0,owner:id,creation:key,excluded:[],lock:roomPassword(a.password)}
   touch(r,id);persist(r);return {room:view(r,id)}
  }
  const unready=r=>r.players.forEach(u=>{if(u)u.ready=false})
@@ -301,6 +304,7 @@ export function createClub(ctx){
      if(!same)r.players.unshift(r.players.pop())
      cfg.hostSeat=place(r,r.owner)
      arrange(cfg)
+     delete r.creation
      Object.assign(r,roomState(cfg),{saved:false,keys:[]});unready(r)
     }else r.again.push(p)
    }else r.again=r.again.filter(q=>q!==p)
@@ -439,5 +443,5 @@ export function createClub(ctx){
  setInterval(()=>{
   for(const r of rooms.values())if(r.status!=='playing'&&now()-r.updated>(r.status==='waiting'?3600000:7200000))forget(r)
  },60000).unref()
- return {handle,occupied,archive,has:code=>rooms.has(code)}
+ return {handle,occupied,archive,view,has:code=>rooms.has(code)}
 }

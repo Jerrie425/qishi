@@ -1,5 +1,6 @@
 import {$,$$,ui,api,esc,db,me,icon,btn,tool,val,seal,getName,myIcon,setName,generate,sealNames,dialog,close,toast,copy,confirmIt,title,active,disabled,saveURL,prefs,sound,save,mute,names,games,human,date,setPage,now} from './shared.js'
 import {apply,index,themeList} from './themes.js'
+import {lobbyLookup,pendingCreation,clearCreation} from '../room-creation.js'
 import {pager,recordsLoader} from '../history.js'
 import {artwork} from './figures.js'
 const ornament=`<svg class="bough" width="116" height="22" viewBox="0 0 116 22" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 11h81l8-6 7 6-7 6-8-6M99 11l6-6 6 6-6 6-6-6zM55 15h18l4-4M30 7h30l4 4"/><path d="M102 11l3-3 3 3-3 3z" fill="currentColor"/></svg>`
@@ -19,19 +20,24 @@ export function hall(){
    <span class="posterTrim"></span>
    <span class="caption"><strong>${names[k]}</strong><span>${icon('users',16)}${k==='flight'?'2–4 人':k==='estate'?'2–6 人':k==='star'?'2 / 3 / 4 / 6 人':k==='army'?'2 / 4 人':'双人对弈'}</span></span><i class="enter">${icon('arrow',21)}</i>
   </button>`).join('')}</section>
- <div id="current"></div>
+ <div id="current" aria-live="polite"></div>
  <div class="hallLinks">
   ${btn('join','加入房间','primary hallJoin','join')}
   ${btn('history','历史记录','hallHistory','clockBack')}
  </div>`
  showActive()
 }
-export function showActive(){
+export function showActive(uncertain=false){
  const el=$('#current'),room=ui.home?.active
- if(el)el.innerHTML=room?btn('resume',`返回${names[ui.home.kind]}房间　${human(room)} ${icon('arrow',16)}`,'resume'):''
+ if(el)el.innerHTML=room?btn('resume',`返回${names[ui.home.kind]}房间　${human(room)} ${icon('arrow',16)}`,'resume'):
+  uncertain?btn('checkRoom','房间状态待确认 · 重试','resume'):
+  pendingCreation()?btn('checkRoom','正在核实开房结果…','resume'):''
 }
+const checkHall=lobbyLookup(()=>api('home',{},null,6000),data=>{ui.home=data;showActive()},()=>showActive(true))
+export function refreshHall(){if(ui.page==='hall')return checkHall($('#current'))}
 export async function fetchHome(){
  const n=++ui.snap
+ if(ui.page==='hall')return refreshHall()
  const data=await api('home')
  if(n!==ui.snap)return
  ui.home=data;showActive()
@@ -79,7 +85,7 @@ export async function issue(){
 }
 export async function enterCode(form){
  const {device,name,icon,active}=await api('pairRedeem',{pairCode:form.pair.value})
- db.setItem('chess_token',device);setName(name,icon);close()
+ clearCreation();db.setItem('chess_token',device);setName(name,icon);close()
  const q=new URLSearchParams(location.search)
  if(active)location.replace('/?room='+active)
  else if(q.has('room'))location.reload()

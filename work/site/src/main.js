@@ -1,3 +1,4 @@
+import {createRoom,lobbyLookup,pendingCreation,clearCreation} from './room-creation.js'
 import {cursor,updated} from './room-updates.js'
 import {pager,recordsLoader} from './history.js'
 import {blocked,analysisError,runAnalysis,withProgress} from './analysis-progress.js'
@@ -124,15 +125,34 @@ function entry(){
  go('entry');header()
  main.innerHTML=`<section class="gateway enter">${brand}<form id="intro">${nicknameForm()}</form><div class="rule entryRule"></div><span class="caption">${codeArg?(watchArg?'好友邀你观战':'好友邀你对弈'):'下次将记住你的棋名'}</span>${btn('pairIn','从另一台设备接续','pairEntry','swap')}</section>`
 }
-function lobby(){
+function showActive(uncertain=false){
+ const slot=$('#activeGame')
+ if(!slot)return
+ const entry=active?btn('resume','回到对局 · '+roomText(active),'gold primary','board'):
+  uncertain?btn('checkRoom','房间状态待确认 · 重试','outline primary'):
+  pendingCreation()?btn('checkRoom','正在核实开房结果…','outline primary'):''
+ slot.innerHTML=entry
+ const create=$('[data-a=create]')
+ create.className=(active?'outline':'gold')+' primary'
+}
+function updateActive(data){
+ active=data.active
+ if(sessionStorage.getItem('room')!==active)sessionStorage.removeItem('room')
+ showActive()
+}
+const checkActive=lobbyLookup(()=>api('who',{},null,6000),updateActive,()=>showActive(true))
+function refreshLobby(){if(page==='lobby')return checkActive($('#activeGame'))}
+function lobby(known){
  joining++
  closeModal();stopPoll();closeSand(false);room=null;review=null;editing=false;codeArg='';watchArg=false;history.replaceState(null,'',location.pathname)
  go('lobby');header('','',true)
  main.innerHTML=`<section class="gateway hall enter">${brand}
- <div id="activeGame">${active?btn('resume','回到对局 · '+roomText(active),'gold primary','board'):''}</div>
+ <div id="activeGame" aria-live="polite"></div>
  ${btn('create','创建房间',active?'outline primary':'gold primary','board')}
  ${btn('join','加入房间','outline primary','link')}
  <div class="hallLinks">${btn('history','历史记录','subprimary','book')}<i></i>${btn('profile','我的战绩','subprimary','bars')}</div><a class="clubBack" href="/">${icon('back',15)} 全部棋种</a></section>`
+ if(known)updateActive(known)
+ else{showActive();refreshLobby()}
 }
 function connectionPanel(code,watch,attempt){
  go('connecting');header()
@@ -150,11 +170,6 @@ async function enterInvite(code,watch,attempt=0){
  catch(e){
   if(page!=='connecting'||joining!==intent)return
   if(e.status&&e.status<500){
-   if(e.message.includes('请先退出')){
-    const who=await api('who').catch(()=>null)
-    if(page!=='connecting'||joining!==intent)return
-    if(who)active=who.active
-   }
    lobby();toast(e.message);return
   }
   const msg=$('#joinStatus'),actions=$('#connectActions')
@@ -178,10 +193,12 @@ async function boot(fresh=false){
  if(gameId){try{await openReview(gameId);return}catch(e){toast(e.message)}}
  if(fresh){lobby();return}
  try{
-  const {active:code}=await api('who');active=code
+  const who=await api('who',{},null,6000);active=who.active
+  if(active)clearCreation()
   const prev=sessionStorage.getItem('room')
   if(prev&&prev===active){await enterInvite(prev,false);return}
-  if(!active&&new URLSearchParams(location.search).has('setup')){history.replaceState(null,'',location.pathname);openConfig();return}
+  if(!active&&!pendingCreation()&&new URLSearchParams(location.search).has('setup')){history.replaceState(null,'',location.pathname);openConfig();return}
+  return lobby(pendingCreation()&&!active?null:who)
  }catch(e){toast(e.message)}
  lobby()
 }
@@ -242,9 +259,9 @@ async function adopt(code){
  const value=await api('pairRedeem',{pairCode:code})
  identity=value.device
  db.setItem('chess_token',identity);db.setItem('chess_name',value.name);db.setItem('chess_seal',value.icon)
- active=value.active;closeModal()
+ active=value.active;clearCreation();closeModal()
  codeArg='';watchArg=false;sessionStorage.removeItem('room')
- lobby()
+ lobby(value)
  if(active)await join(active)
  toast('已接续棋手 '+value.name)
 }
@@ -343,7 +360,14 @@ async function submitConfig(){
   if(!current(id,code)||room.game!==game||room.rev>r.room.rev||exitIntent)return
   draftPass='';bindRoom(r.room)
  }
- else {const r=await api('create',{cfg,name:getName(),icon:myIcon(),password});draftPass='';db.setItem('lastConfig',JSON.stringify(cfg));bindRoom(r.room)}
+ else {
+  const form=$('.arena.setup'),id=syncId
+  const created=await createRoom({api,kind:'xiangqi',params:{cfg,name:getName(),icon:myIcon(),password},
+   form,button:$('[data-a=submitConfig]'),refresh:refreshLobby,
+   toLobby:(found,message)=>{lobby(found);toast(message,4200)}})
+  if(!created||id!==syncId||!form.isConnected)return
+  draftPass='';db.setItem('lastConfig',JSON.stringify(cfg));bindRoom(created)
+ }
 }
 
 
@@ -356,16 +380,27 @@ function current(id,code){return id===syncId&&room?.code===code}
 function endRoom(id,code,message=''){
  if(!current(id,code))return
  const ownExit=exitIntent?.phase&&exitIntent.phase!=='confirm'
- active=''
+ if(active===code)active=''
  if(sessionStorage.getItem('room')===code)sessionStorage.removeItem('room')
  lobby()
  if(!ownExit&&message)toast(message)
 }
+// Watching never claims or releases the player's own seat.
+function rememberSeat(r){
+ if(r.me==='watch')return
+ if(r.status!=='ended'){
+  active=r.code
+  sessionStorage.setItem('room',r.code)
+ }else{
+  if(active===r.code)active=''
+  if(sessionStorage.getItem('room')===r.code)sessionStorage.removeItem('room')
+ }
+}
 function bindRoom(r){
  clearTimeout(toastTimer);$('#notice').classList.remove('visible')
  closeModal();stopPoll();closeSand(false);clearFx();animating=false
- room=r;active=r.status==='ended'||spectating()?'':r.code;netError=false;dropStart=nextRetry=0;viewingBlack=false
- history.replaceState(null,'','?room='+r.code+(spectating()?'&watch=1':''));sessionStorage.setItem('room',r.code)
+ room=r;rememberSeat(r);netError=false;dropStart=nextRetry=0;viewingBlack=false
+ history.replaceState(null,'','?room='+r.code+(spectating()?'&watch=1':''))
  go('room');drawRoom();watch(syncId)
 }
 async function join(code,watch=false,password='',joinId=++joining){
@@ -383,7 +418,7 @@ async function join(code,watch=false,password='',joinId=++joining){
    if(e.status===409||password)toast(e.message)
    return
   }
-  if(e.status===404&&code===active){active='';sessionStorage.removeItem('room');lobby()}
+  if(e.status===404&&code===active){active='';if(sessionStorage.getItem('room')===code)sessionStorage.removeItem('room');lobby()}
   if(page==='entry'&&getName())lobby()
   throw e
  }
@@ -482,8 +517,10 @@ async function resync(){
   netError=true;renderNetwork()
  }
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){resync();arm()}else stopAuto()})
-window.addEventListener('online',()=>{if(netError)pollCtrl?.abort();resync()})
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){resync();refreshLobby();arm()}else stopAuto()})
+window.addEventListener('online',()=>{if(netError)pollCtrl?.abort();resync();refreshLobby()})
+window.addEventListener('pageshow',e=>{if(e.persisted)refreshLobby()})
+window.addEventListener('storage',e=>{if(e.key==='chess_token'&&e.newValue!==identity)location.reload()})
 window.addEventListener('offline',()=>{if(!room)return;netError=true;dropStart=Date.now();nextRetry=0;pollCtrl?.abort();renderNetwork()})
 let pendingMove=null
 function previewMove(m){
@@ -508,7 +545,7 @@ const finaleDelay=()=>prefs.fx==='full'?1270:prefs.fx==='off'?90:610
 function receive(r){
  if(!room||room.code!==r.code||r.rev<room.rev)return
  if(r.rev===room.rev){syncPresence(r);return}
- const old=room;room=r;active=r.status==='ended'||spectating()?'':r.code
+ const old=room;room=r;rememberSeat(r)
  const newMove=old.game===r.game&&old.moves.length+1===r.moves.length
  const ended=r.status==='ended'&&old.status!=='ended'
  const prev=pendingMove,confirmed=newMove&&prev?.game===r.game&&prev.rev===old.rev&&prev.latest.fen===r.moves.at(-1).fen
@@ -1109,8 +1146,10 @@ async function doAction(a,v,el){
   case 'retryInvite':await enterInvite(codeArg||sessionStorage.getItem('room'),watchArg);break
   case 'home':lobby();break
   case 'back':await leaveRoom();break
-  case 'create':case 'join':if(active){await join(active);break}a==='create'?openConfig():showJoin();break
-  case 'resume':await join(active);break
+  case 'create':if(active)await join(active);else openConfig();break
+  case 'join':showJoin('',!!active);break
+  case 'checkRoom':await refreshLobby();break
+  case 'resume':if(active)await join(active);break
   case 'edit':openConfig();break
   case 'resetCfg':cfg=defaults();usePass=keepPass=false;draftPass='';drawSetup();break
   case 'cfg':{const [key,x]=v.split('.');if(key==='give'&&cfg.give!==x)cfg.remove=cfg.remove.map(n=>89-n);cfg[key]=x;drawSetup();break}
@@ -1190,7 +1229,7 @@ document.addEventListener('click',async e=>{
  const {a,v}=el.dataset
  if(a==='shade'&&e.target!==el)return
  try{
-  if(['submitConfig','ready','resume','join','review','branchScore','pairOut','profile','disconnectDraw'].includes(a))el.disabled=true
+  if(['submitConfig','ready','resume','checkRoom','join','review','branchScore','pairOut','profile','disconnectDraw'].includes(a))el.disabled=true
   await doAction(a,v,el)
  }catch(e){toast(e.message)}finally{if(!exitIntent&&el.isConnected&&el.dataset.a!=='ready')el.disabled=false;else if(el.isConnected&&a==='ready'&&room?.[opp(room.me)])el.disabled=false}
 })

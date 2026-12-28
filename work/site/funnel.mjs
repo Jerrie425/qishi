@@ -39,7 +39,7 @@ export function route(cfg,host){
 const status=()=>JSON.parse(ts('funnel','status','--json')||'{}')
 const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
 export function chessHealth(h){
- return h?.ok===true&&h.service==='xiangqi'&&(h.version===version||h.version==='4.0.0'||/^(?:2|3)\.\d+\.\d+$/.test(h.version))
+ return h?.ok===true&&h.service==='xiangqi'&&(h.version===version||['4.0.0','4.1.0'].includes(h.version)||/^(?:2|3)\.\d+\.\d+$/.test(h.version))
 }
 export async function isChess(url){
  try{

@@ -3,6 +3,7 @@ import {games as clubGames} from './src/club/rules.js'
 import {createClub} from './club.mjs'
 import {closeClubEngines} from './club-engine.mjs'
 import {createServer} from 'node:http'
+import {creationId,sameCreation} from './creation.mjs'
 import {invitation} from './invitation.mjs'
 import {brotliCompressSync,gzipSync,constants} from 'node:zlib'
 import {createHash,randomInt,randomUUID,randomBytes,scryptSync,timingSafeEqual} from 'node:crypto'
@@ -114,7 +115,7 @@ function presenceFor(r,c){
 }
 function view(r,id){
  const side=sideOf(r,id)||'watch',seat=c=>!r[c]?null:{name:r[c].name,icon:seal(r[c].icon),ready:r[c].ready,...presenceFor(r,c)}
- const {owner,red,black,lock,excluded,...pub}=r
+ const {owner,red,black,lock,excluded,creation,...pub}=r
  return {...pub,me:side,locked:!!lock,host:id===owner,red:seat('red'),black:seat('black'),...roster(r,id)}
 }
 function persist(r,base){
@@ -223,6 +224,7 @@ function action(r,id,a){
    r.cfg.remove=removed;r.start=start
    ;[r.red,r.black]=[r.black,r.red];r.cfg.hostSide=sideOf(r,r.owner)
    for(const p of sides)r[p].ready=false
+   delete r.creation
    r.game=randomUUID();r.status='waiting';r.moves=[];r.turn='red';r.left=null;r.result=null;r.ended=null;r.reply=null;r.again=[];r.started=null;r.since=null;r.initial=null
   }
  }else invalid('本局已结束')
@@ -337,7 +339,10 @@ async function rpc(a,id,ip,req,res){
  }
  if(op==='stats'){rate('stats'+id,30);return {stats:profile(id)}}
  if(op==='who'){
-  const r=occupied(id)||club.occupied(id);return {active:r?.code||'',inviteOrigin:localInvite(req)}
+  const r=occupied(id)||club.occupied(id)
+  const result={active:r?.code||'',kind:r?(r.cfg.kind||'xiangqi'):'',inviteOrigin:localInvite(req)}
+  if(sameCreation(r,id,creationId(a.creation)))result.room=r.cfg.kind?club.view(r,id):view(r,id)
+  return result
  }
  if(op==='history')return club.archive.page(id,a,true)
  if(['review','analysis','saveLine','deleteLine','renameLine'].includes(op)){
@@ -386,8 +391,13 @@ async function rpc(a,id,ip,req,res){
   return result
  }
  if(op==='create'){
-  rate('create'+ip,28);if(occupied(id)||club.occupied(id))invalid('你还有未结束的房间，请先返回原房间')
-  const r=makeRoom(id,a.name,a.cfg,a.icon,a.password);present(r,id);persist(r);return {room:view(r,id)}
+  rate('create'+ip,28)
+  const key=creationId(a.creation),existing=occupied(id)
+  if(sameCreation(existing,id,key))return {room:view(existing,id)}
+  if(existing||club.occupied(id))invalid('你还有未结束的房间，请先返回原房间')
+  const r=makeRoom(id,a.name,a.cfg,a.icon,a.password)
+  r.creation=key
+  present(r,id);persist(r);return {room:view(r,id)}
  }
  if(!/^\d{6}$/.test(code))invalid('请输入六位房间号')
  if(op==='join'||op==='spectate')rate('join'+ip,80)

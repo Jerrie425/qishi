@@ -3,7 +3,8 @@ import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,active,disabled,saveURL,pip,labe
 import {apply,themeName} from './themes.js'
 import {defaults,validate,initial,side,summary,clockDefaults} from './rules.js'
 import {board} from './board.js'
-import {header} from './lobby.js'
+import {header,refreshHall} from './lobby.js'
+import {createRoom} from '../room-creation.js'
 import {man,westStart,alg} from './west.js'
 const valid=(s,d)=>{try{return {...defaults(s),...validate(d)}}catch{return defaults(s)}}
 const start=westStart()
@@ -148,12 +149,21 @@ export function configButton(a,v,el){
  }
  renderConfig()
 }
-export async function make(){
+export async function make(toLobby){
  if(!checkConfig())return
  const cfg=validate(ui.draft)
  const password=ui.locked?(ui.keepPassword&&!ui.pass?undefined:ui.pass):''
  if(ui.locked&&password!=null&&!/^\d{4,8}$/.test(password)){ui.ruleStep='more';renderConfig();throw Error('房间密码需要 4 至 8 位数字')}
- const {room}=await api(ui.edit?'config':'create',{...me(),...ui.edit?{code:ui.r.code,rev:ui.r.rev}:{},cfg,password})
+ const form=$('.configPanel'),params={...me(),cfg,password}
+ let room
+ if(ui.edit){
+  const {code,game,rev}=ui.r
+  room=(await api('config',{...params,code,rev})).room
+  if(ui.r?.code!==code||ui.r.game!==game||ui.r.rev>room.rev)return
+ }else{
+  room=await createRoom({api,kind:cfg.kind,params,form,button:$('[data-a=make]'),refresh:refreshHall,toLobby})
+ }
+ if(!room||!form?.isConnected)return
  db.setItem('last_'+cfg.kind,JSON.stringify(cfg));ui.pass=''
  return room
 }

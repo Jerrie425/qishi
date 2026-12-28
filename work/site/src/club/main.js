@@ -1,7 +1,8 @@
 import {travelAction} from './travel-controls.js'
 import {$,$$,ui,btn,tool,val,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs,save,silence,mute,copy,generate,games,getName,myIcon} from './shared.js'
 import {apply,themeName,themeList} from './themes.js'
-import {header,hall,fetchHome,showActive,withName,profile,nameDialog,submitName,issue,redeem,enterCode,joinDialog,settings,guide,historyPage,showRecords} from './lobby.js'
+import {pendingCreation} from '../room-creation.js'
+import {header,hall,fetchHome,refreshHall,showActive,withName,profile,nameDialog,submitName,issue,redeem,enterCode,joinDialog,settings,guide,historyPage,showRecords} from './lobby.js'
 import {board,focusCell,destinations} from './board.js'
 import {westMoves,man} from './west.js'
 import {steps,jumps} from './star.js'
@@ -21,8 +22,10 @@ function reset(){
  ui.pending=false;ui.r=null;ui.home=null;ui.edit=false;ui.zoom=false;ui.manual=false;ui.draft=null;ui.pass='';ui.joining++;ui.afterName=null
  window.scrollTo(0,0)
 }
-function toHall(message=''){
- reset();hall();atmosphere()
+function toHall(message='',known=null){
+ reset()
+ if(known)ui.home={active:known.active,kind:known.kind,stats:{}}
+ hall();atmosphere()
  if(message)toast(message)
  fetchHome().catch(fail)
 }
@@ -124,7 +127,8 @@ async function handle(a,x,el){
  if(a==='ok'){const cb=ui.accept;close();return cb?.()}
  if(a==='back')return back()
  if(a==='choose')return withName(()=>choose(x))
- if(a==='resume')return enter(ui.home.active)
+ if(a==='checkRoom')return refreshHall()
+ if(a==='resume'&&ui.home?.active)return enter(ui.home.active)
  if(a==='join')return withName(()=>joinDialog())
  if(a==='profile')return profile()
  if(a==='editName')return nameDialog(()=>profile())
@@ -161,7 +165,7 @@ async function handle(a,x,el){
   return
  }
  if(a==='make'){
-  const r=await make()
+  const r=await make((found,message)=>toHall(message,found))
   if(r){ui.edit=false;enterRoom(r);window.scrollTo(0,0)}
   return
  }
@@ -243,7 +247,7 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-a]')
  if(!el||el.disabled||el.dataset.a==='cell'&&performance.now()<drop)return
  const a=el.dataset.a
- const guarded=['make','resume','review','openReview','issue','revoke','join','ok','ready','accept','confirm','share','again'].includes(a)
+ const guarded=['make','resume','checkRoom','review','openReview','issue','revoke','join','ok','ready','accept','confirm','share','again'].includes(a)
  if(guarded)el.disabled=true
  run(async()=>{try{await handle(a,el.dataset.v,el)}finally{if(guarded&&el.isConnected)el.disabled=false}})
 })
@@ -307,7 +311,7 @@ document.addEventListener('keydown',e=>{
  }
 })
 window.addEventListener('storage',e=>{if(e.key==='chess_token'&&e.newValue!==e.oldValue)location.reload()})
-window.addEventListener('online',resync)
+window.addEventListener('online',()=>{resync();refreshHall()})
 window.addEventListener('offline',resync)
 window.addEventListener('pageshow',e=>{if(e.persisted){resync();if(ui.page==='hall')fetchHome().catch(fail)}})
 document.addEventListener('visibilitychange',()=>{
@@ -319,6 +323,7 @@ async function boot(){
  const params=new URLSearchParams(location.search),code=params.get('room'),game=params.get('game'),rid=params.get('review'),watch=params.get('watch')==='1'
  if(rid){await review(rid);return}
  if(params.has('history'))return records()
+ if(!code&&game&&pendingCreation())return toHall()
  if(game&&games.includes(game)&&game!=='xiangqi'&&getName()){configure(game);atmosphere();return}
  if(code||game&&games.includes(game)){
   // Go directly to the invitation. Do not fetch six posters or historical

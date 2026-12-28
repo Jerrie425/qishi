@@ -96,15 +96,15 @@ export async function copy(value){
  }
  toast('已复制')
 }
-export async function api(op,args={},signal){
- const wait=op==='wait',c=new AbortController(),t=Date.now(),timer=setTimeout(()=>c.abort(),wait?23600:op==='sync'?7000:op==='leave'?9000:op==='ready'?10000:45000)
+export async function api(op,args={},signal,timeout){
+ const wait=op==='wait',c=new AbortController(),t=Date.now(),timer=setTimeout(()=>c.abort(),timeout??(wait?23600:op==='sync'?7000:op==='leave'?9000:op==='ready'?10000:45000))
  const abort=()=>c.abort()
  if(signal?.aborted)abort()
  else signal?.addEventListener('abort',abort,{once:true})
  const end=wait?null:actionStart()
  try{
   const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Player':db.getItem('chess_token')},
-   body:JSON.stringify({op:op.startsWith('pair')?op:'club.'+op,...args}),cache:'no-store',priority:'high',signal:c.signal})
+   body:JSON.stringify({op:op.startsWith('pair')||op==='who'?op:'club.'+op,...args}),cache:'no-store',priority:'high',signal:c.signal})
   const v=await res.json()
   if(!res.ok)throw analysisError(v,res)
   if(!wait&&op!=='analysis'&&Date.now()-t<5000)ui.clock=v.now-(t+Date.now())/2

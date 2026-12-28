@@ -26,7 +26,8 @@ module.exports=async function session(test,{bare=false,env={}}={}){
   browser=await (mobile?webkit:chromium).launch(mobile?{}:{channel:'chrome'})
   const errors=[]
   const make=async (phone=mobile)=>{
-   const p=await browser.newPage({locale:'zh-CN',viewport:phone?{width:390,height:844}:{width:1360,height:840},isMobile:phone,hasTouch:phone})
+   const context=await browser.newContext({locale:'zh-CN',viewport:phone?{width:390,height:844}:{width:1360,height:840},isMobile:phone,hasTouch:phone})
+   const p=await context.newPage()
    p.setDefaultTimeout(7000)
    p.on('pageerror',e=>errors.push(e.message))
    return p

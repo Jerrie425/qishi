@@ -239,7 +239,7 @@ test('固定公网入口 · 校验实际服务健康状态、打包版本及游�
  assert.equal(health.version,meta.version);assert.equal(health.games,8)
  assert.equal(chessHealth(health),true)
  if(process.platform==='darwin')assert.equal(await isChess(url),true)
- for(const v of ['2.0.0','3.0.2','4.0.0'])assert.equal(chessHealth({...health,version:v}),true)
+ for(const v of ['2.0.0','3.0.2','4.0.0','4.1.0'])assert.equal(chessHealth({...health,version:v}),true)
  for(const change of [{ok:false},{service:'other'},{version:'1.0.0'},{version:null}])assert.equal(chessHealth({...health,...change}),false)
 })
 test('棋室入口 · 压缩首屏、分段缓存及脚本与本地发布文件一致',async()=>{

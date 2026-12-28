@@ -382,6 +382,7 @@ body[data-fx=off] .piece,body[data-fx=lite] .piece,body[data-fx=off] .cell:befor
  .formHead h2{font-size:23px}
 }
 @media(max-width:760px){
+ [data-page=config] #head{position:sticky;top:0;z-index:12;width:100%;padding-inline:var(--pad);background:var(--pane);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
  .config{display:flex;flex-direction:column;max-width:510px;gap:22px;padding-top:2px;justify-content:flex-start;padding-bottom:30px}
  .configBoard,.configPanel{width:100%}
  .configBoard{max-width:min(100%,47svh)}
