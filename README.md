@@ -2,7 +2,7 @@
 
 八款桌游共用一个好友大厅。房主选好玩法、人数、用时和初始优势，发送房间链接或二维码，朋友用浏览器入座即可开局。支持手机和电脑。
 
-[下载 Mac 运行包](https://github.com/Jerrie425/qishi/releases/download/v4.0.0/qishi-4.0.0-macos-arm64.zip) · [版本与校验文件](https://github.com/Jerrie425/qishi/releases/tag/v4.0.0) · [玩法说明](outputs/棋室-使用说明.md) · [引擎与授权](work/engine/来源与构建.md)
+[下载 Mac 运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.0/qishi-4.1.0-macos-arm64.zip) · [版本与校验文件](https://github.com/Jerrie425/qishi/releases/tag/v4.1.0) · [玩法说明](outputs/棋室-使用说明.md) · [引擎与授权](work/engine/来源与构建.md)
 
 ![棋室的八款游戏入口](docs/lobby.jpg)
 
@@ -29,11 +29,18 @@
 
 ![国际象棋与琉璃五子棋的五套棋具](docs/pieces.jpg)
 
+## 4.1.0 更新
+
+- 开局前点一次确认即可解散或离房。遇到网络中断会核实座位，若恰好已经开局，则保留对局。没有可分享的地址时，仍能创建和关闭房间。
+- 历史记录按每页 30 局读取，支持按房间号、棋种、日期、对手和结果筛选全部记录。大厅只读取当前房间和战绩摘要。
+- 长局分析先读已完成的结果，再计算其余局面。遇到限流自动接续。复盘会显示引擎状态，缺少引擎时仍可回放、试走和导出。
+- 连续落子只发送本次变化，断线重连、错过版本、悔棋和再战会恢复完整棋局。军棋按每位棋手或观战者能看到的内容分别同步。
+
 ## 运行
 
 ### 使用 Mac 运行包
 
-在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本。将 [完整包](https://github.com/Jerrie425/qishi/releases/tag/v4.0.0) 解压，保留 `work` 和 `outputs` 的相对位置。双击 `outputs/启动象棋.command`，按终端显示的地址打开。停止服务请使用同一目录下的 `关闭象棋.command`。
+在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本。将 [完整包](https://github.com/Jerrie425/qishi/releases/tag/v4.1.0) 解压，保留 `work` 和 `outputs` 的相对位置。双击 `outputs/启动象棋.command`，按终端显示的地址打开。停止服务请使用同一目录下的 `关闭象棋.command`。
 
 运行包包含四个分析引擎、所需权重和对应的第三方许可、源码。包内的 Rapfi 和 KataGo 面向 macOS 26.6 及以上。其他平台需另行准备匹配的引擎。
 
@@ -67,6 +74,17 @@ bash work/bundle-web.sh
 - `work/site/test/` 包含规则、联机、计时、素材和复盘测试。部分真实引擎测试需先安装对应引擎。
 - `work/state/` 保存棋手和棋谱，`work/run/` 保存本机运行信息。两者不随仓库和运行包分发。如需手动备份，请先停服，再复制整个数据目录。
 - `work/art/` 和[美术说明](outputs/棋室-美术提示词.md)记录新棋具与背景的生成提示词。
+
+### 可选的浏览器与长局验证
+
+在 `work/site` 下执行。浏览器测试使用独立临时数据库，需让 Node.js 能加载 `playwright` 包。默认使用已安装的 Chrome，设置 `WK=1` 时使用 Playwright WebKit 和手机尺寸。运行前先构建网页，并按需安装对应浏览器。
+
+```sh
+for test in exit room history analysis; do node "test/browser/$test.cjs" || exit 1; done
+WK=1 node test/browser/exit.cjs
+```
+
+在配好 Rapfi 和 KataGo 的主机上，还可执行 `node --test test/long-analysis.mjs`。此测试会实际分析五子棋和围棋长局，重启临时服务后复查缓存，可能耗时数分钟。
 
 ## 许可
 
