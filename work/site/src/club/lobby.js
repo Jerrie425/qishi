@@ -1,6 +1,6 @@
 import {$,$$,ui,api,esc,db,me,icon,btn,tool,val,seal,getName,myIcon,setName,generate,sealNames,dialog,close,toast,copy,confirmIt,title,active,disabled,saveURL,prefs,sound,save,mute,names,games,human,date,setPage,now} from './shared.js'
 import {apply,index,themeList} from './themes.js'
-import {didWin} from './rules.js'
+import {pager,recordsLoader} from '../history.js'
 import {artwork} from './figures.js'
 const ornament=`<svg class="bough" width="116" height="22" viewBox="0 0 116 22" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 11h81l8-6 7 6-7 6-8-6M99 11l6-6 6 6-6 6-6-6zM55 15h18l4-4M30 7h30l4 4"/><path d="M102 11l3-3 3 3-3 3z" fill="currentColor"/></svg>`
 const lockup=`<div class="lockup" aria-label="棋室">${ornament}<strong>棋室</strong>${ornament}</div>`
@@ -35,7 +35,7 @@ export async function fetchHome(){
  const data=await api('home')
  if(n!==ui.snap)return
  ui.home=data;showActive()
- if(ui.page==='history')showRecords()
+ if(ui.page==='history'&&$('#summary'))$('#summary').innerHTML=totals(ui.gameFilter)
 }
 export function nameDialog(action){
  ui.afterName=action
@@ -123,23 +123,29 @@ export function guide(){
  const k=ui.kind
  dialog('rules',names[k]+'规则',`<div class="guide">${[...guides[k],['好友房','局时与步时取先到者，局时为零时不限总时长。悔棋需所有仍在对局的棋手同意。沙盘只在本机试走，正式对局照常计时。']].map(([a,b])=>`<h3>${a}</h3><p>${b}</p>`).join('')}</div>`)
 }
-export function historyPage(k='all'){
+export function historyPage(k='all',keep=false){
  setPage('history');ui.edit=false;apply('hall');header();title('历史记录');saveURL('history=1')
  ui.gameFilter=k
  $('#stage').innerHTML=`<div class="archive panel"><div class="gametabs">${['all',...games].map(g=>btn('filter',names[g]||'全部',active(g===k),'',val(g))).join('')}</div>
  <div id="summary"></div>
- <div class="filters"><input id="opponent" value="${esc(ui.nameFilter)}" placeholder="搜索棋友或房间号" aria-label="搜索"><input id="pickDate" type="date" aria-label="日期" value="${ui.date}"><select id="outcome" aria-label="胜负">${['','胜','负','和'].map(x=>`<option value="${x}" ${x===ui.outcome?'selected':''}>${x||'全部结果'}</option>`).join('')}</select>${tool('clearFilters','reset','重置筛选')}</div>
- <div id="historyRows">正在读取棋谱…</div></div>`
- showRecords();return fetchHome()
+ <div class="filters"><input id="opponent" value="${esc(ui.nameFilter)}" maxlength="60" placeholder="搜索对手或房间号" aria-label="搜索对手或房间号"><div class="dayPicker"><input id="pickDate" type="date" aria-label="日期" value="${ui.date}" data-empty="${!ui.date}"><span aria-hidden="true">全部日期</span></div><select id="outcome" aria-label="胜负">${['','胜','负','和'].map(x=>`<option value="${x}" ${x===ui.outcome?'selected':''}>${x||'全部结果'}</option>`).join('')}</select>${tool('clearFilters','reset','重置筛选')}</div>
+ <div id="archiveNav"></div><div id="historyRows">正在读取棋谱…</div><div id="archiveBottom"></div></div>`
+ return Promise.all([fetchHome(),showRecords(keep?'keep':'reset')])
 }
-export function showRecords(){
- if(!ui.home||!$('#historyRows'))return
- const k=ui.gameFilter
- $('#summary').innerHTML=totals(k)
- const rows=ui.home.history.filter(g=>k==='all'||g.kind===k).map(g=>({...g,won:g.result.winner<0?'和':didWin(g.result,g.me)?'胜':'负'}))
- const f=ui.nameFilter.trim().toLowerCase()
- const hits=rows.filter(g=>(!ui.date||date(g.ended)===ui.date)&&(!ui.outcome||g.won===ui.outcome)&&(!f||g.code?.includes(f)||g.players.some(u=>u.name.toLowerCase().includes(f))))
- $('#historyRows').innerHTML=hits.map(g=>`<button type="button" class="record" data-a="review" data-v="${g.game}" data-kind="${g.kind}">
-  <span class="resultSeal r${g.won}">${g.won}</span><span class="rsName">${names[g.kind]}<small>${date(g.ended,true)}</small></span><b>${g.players.map(p=>esc(p.name)).join(' <i>·</i> ')}</b><span>${g.result.call||g.result.reason}<small>${g.count} 手</small></span><span class="rowOpen">复盘 ${icon('go',15)}</span></button>`).join('')||
- `<div class="empty">${icon('book',44)}<h3>${rows.length?'没有匹配的对局':'尚无棋谱'}</h3><p>${rows.length?'换个筛选条件再试。':'对局结束后，在这里复盘和分析每一步。'}</p>${btn(rows.length?'clearFilters':'back',rows.length?'清除筛选':'返回棋室')}</div>`
+const loadRecords=recordsLoader(api,(rows,data)=>{
+ const nav=pager(data)
+ $('#archiveNav').innerHTML=nav
+ $('#archiveBottom').innerHTML=data.pages>1?nav:''
+ const filtered=ui.date||ui.outcome||ui.nameFilter.trim()
+ rows.innerHTML=data.games.map(g=>`<button type="button" class="record" data-a="review" data-v="${esc(g.game)}" data-kind="${g.kind}">
+  <span class="resultSeal r${g.outcome}">${g.outcome}</span><span class="rsName">${names[g.kind]}<small>${date(g.ended,true)}</small></span>
+  <b>${g.players.map(p=>esc(p.name)).join(' <i>·</i> ')}</b>
+  <span>${esc(g.result.call||g.result.reason)}<small>${g.count} 手 · ${esc(g.code)}</small></span>
+  <span class="rowOpen">复盘 ${icon('go',15)}</span></button>`).join('')||
+ `<div class="empty">${icon('book',44)}<h3>${filtered?'没有匹配的对局':'尚无棋谱'}</h3><p>${filtered?'换个筛选条件再试。':'对局结束后，在这里复盘和分析每一步。'}</p>${btn(filtered?'clearFilters':'back',filtered?'清除筛选':'返回棋室')}</div>`
+})
+export function showRecords(target='reset',delay=0){
+ if(ui.page!=='history'||!$('#historyRows'))return
+ if(ui.home)$('#summary').innerHTML=totals(ui.gameFilter)
+ return loadRecords({kind:ui.gameFilter,q:ui.nameFilter,date:ui.date,outcome:ui.outcome},target,delay)
 }

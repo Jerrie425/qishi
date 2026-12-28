@@ -1,3 +1,4 @@
+import {pager,recordsLoader} from './history.js'
 import {blocked,analysisError,runAnalysis,withProgress} from './analysis-progress.js'
 import {localPage as isHostMac,shareBase} from './invite.js'
 import {media,paced,actionStart} from './traffic.js'
@@ -29,7 +30,7 @@ const brand='<span role="img" aria-label="象棋" class="brand brushmark"><img s
 document.addEventListener('load',event=>{
  if(event.target.matches?.('.brushmark img'))event.target.parentNode?.classList.add('painted')
 },true)
-let page='entry',room=null,active='',cfg,editing=false,modalKind='',sand=null,review=null,gameList=[],filter='',dateFilter='',nameFilter='',animating=false
+let page='entry',room=null,active='',cfg,editing=false,modalKind='',sand=null,review=null,filter='',dateFilter='',nameFilter='',animating=false
 let analysisCtrl
 let syncId=0,pollCtrl=null,serverDelta=0,netError=false,pending=false,analysisCycle=0,auto=0,toastTimer,dialogOk=null,moveToken=0,recentSync=0
 let inviteOrigin='',lastOriginAt=0,watchArg=new URLSearchParams(location.search).get('watch')==='1'
@@ -705,19 +706,25 @@ async function saveLine(){
 }
 const dateLabel=t=>{let d=new Date(t);return d.getFullYear()+'-'+human(d.getMonth()+1)+'-'+human(d.getDate())}
 const timeLabel=t=>human(new Date(t).getHours())+':'+human(new Date(t).getMinutes())
-async function historyView(){
+async function historyView(keep=false){
  review?.branchCtrl?.abort();closeModal();stopPoll();room=null;review=null;history.replaceState(null,'',location.pathname)
  go('history');header('历史记录','返回大厅')
  main.innerHTML=`<section class="panel archives enter"><div class="titlebar"><h2>历史记录</h2><small id="gameCount"></small></div>
- <div class="searchFilters"><input id="filterName" placeholder="查找对手" value="${esc(nameFilter)}"><input type="date" id="filterDate" aria-label="对局日期" value="${dateFilter}"><select id="filterResult" aria-label="对局胜负">${['','胜','负','和'].map(x=>'<option value="'+x+'" '+(x===filter?'selected':'')+'>'+(x?'我方'+x:'全部结果')+'</option>').join('')}</select>${tool('clearFilters','reset','清除筛选')}</div>
- <div id="historyRows">正在读取棋谱…</div><small>展示最近 300 局。在「我的战绩」里可生成接续码，换设备继续复盘。</small></section>`
- try{const x=await api('history');gameList=x.games;if(page==='history')showHistory()}catch(e){if($('#historyRows'))$('#historyRows').innerHTML=btn('history','重新读取','outline');throw e}
+ <div class="searchFilters"><input id="filterName" maxlength="60" aria-label="对手或房间号" placeholder="对手或房间号" value="${esc(nameFilter)}"><div class="dayPicker"><input type="date" id="filterDate" aria-label="对局日期" value="${dateFilter}" data-empty="${!dateFilter}"><span aria-hidden="true">全部日期</span></div><select id="filterResult" aria-label="对局胜负">${['','胜','负','和'].map(x=>'<option value="'+x+'" '+(x===filter?'selected':'')+'>'+(x?'我方'+x:'全部结果')+'</option>').join('')}</select>${tool('clearFilters','reset','清除筛选')}</div>
+ <div id="historyRows">正在读取棋谱…</div><div id="archiveNav"></div><small>可在「我的战绩」生成接续码，换设备继续复盘。</small></section>`
+ return showHistory(keep?'keep':'reset')
 }
-function showHistory(){
- const filtered=gameList.map(g=>({...g,outcome:!g.result.winner?'和':g.result.winner===g.me?'胜':'负'})).filter(g=>(!dateFilter||dateLabel(g.ended)===dateFilter)&&(!filter||g.outcome===filter)&&g[opp(g.me)].includes(nameFilter.trim()))
- $('#gameCount').textContent=filtered.length+' 局'
- $('#historyRows').innerHTML=filtered.map(g=>`<button class="historyRow" data-a="review" data-v="${g.game}">
- <span class="seal ${g.outcome==='胜'?'red':''}">${g.outcome}</span><b>${esc(g.red)}<i> 对 </i>${esc(g.black)}</b><span>${g.result.call||g.result.reason} · ${g.count} 手</span><small>${dateLabel(g.ended)}　${timeLabel(g.ended)}</small><span class="textGold">复盘 ${icon('go',16)}</span></button>`).join('')||'<div class="emptySpace">'+icon('book',46)+'<h3>'+(gameList.length?'没有匹配的对局':'尚无棋谱')+'</h3><p>'+(gameList.length?'可以更换筛选条件':'对局结束后，棋谱会自动保存在这里。')+'</p>'+btn(gameList.length?'clearFilters':'home',gameList.length?'清除筛选':'返回大厅','outline')+'</div>'
+const loadRecords=recordsLoader(api,(rows,data)=>{
+ $('#gameCount').textContent=data.total+' 局'
+ $('#archiveNav').innerHTML=pager(data,true)
+ const filtered=filter||dateFilter||nameFilter.trim()
+ rows.innerHTML=data.games.map(g=>`<button class="historyRow" data-a="review" data-v="${esc(g.game)}">
+ <span class="seal ${g.outcome==='胜'?'red':''}">${g.outcome}</span><b>${esc(g.red)}<i> 对 </i>${esc(g.black)}</b><span>${esc(g.result.call||g.result.reason)} · ${g.count} 手</span>
+ <small>${dateLabel(g.ended)}　${timeLabel(g.ended)}<br>房间 ${esc(g.code)}</small><span class="textGold">复盘 ${icon('go',16)}</span></button>`).join('')||
+ '<div class="emptySpace">'+icon('book',46)+'<h3>'+(filtered?'没有匹配的对局':'尚无棋谱')+'</h3><p>'+(filtered?'可以更换筛选条件':'对局结束后，棋谱会自动保存在这里。')+'</p>'+btn(filtered?'clearFilters':'home',filtered?'清除筛选':'返回大厅','outline')+'</div>'
+})
+function showHistory(target='reset',delay=0){
+ return loadRecords({kind:'xiangqi',q:nameFilter,date:dateFilter,outcome:filter},target,delay)
 }
 async function openReview(id){
  const data=await api('review',{game:id})
@@ -1005,7 +1012,7 @@ async function commitExit(x){
  if(validExit(x))exitFeedback(x,known?'retry':'unknown')
 }
 async function leaveRoom(){
- if(page==='review')return historyView()
+ if(page==='review')return historyView(true)
  if(page==='config'&&editing){editing=false;go('room');drawRoom();return}
  if(page==='room'&&(spectating()||room.status==='waiting'))return requestExit()
  if(page==='room'&&room.status==='playing'){
@@ -1119,6 +1126,7 @@ async function doAction(a,v,el){
   case 'flip':if(sand){sand.rev=!sand.rev;drawSand()}else{review.flip=!review.flip;drawReview()}break
   case 'saveLine':await saveLine();break
   case 'history':await historyView();break
+  case 'historyPage':await showHistory(+v);break
   case 'clearFilters':nameFilter=filter=dateFilter='';await historyView();break
   case 'review':await openReview(v);break
   case 'depth':modeSelect(v);break
@@ -1189,7 +1197,7 @@ document.addEventListener('input',e=>{
  if(q.id==='roomPass'||q.id==='entryPass')q.value=q.value.replace(/\D/g,'').slice(0,8)
  if(q.id==='inviteCode')q.value=q.value.replace(/\D/g,'').slice(0,6)
  if(q.id==='seek'&&review){const i=+q.value;stopAuto();review.i=i;reviewBoard();$('.reviewFoot .titlebar').innerHTML=`<h3>${review.game.moves[i-1]?.note||'初始局面'}</h3><span class="smallText">${i} / ${review.game.moves.length} 手</span>`;$('#analysis').innerHTML=reviewAnalysis()}
- if(['filterName','filterDate','filterResult'].includes(q.id)){nameFilter=$('#filterName').value;dateFilter=$('#filterDate').value;filter=$('#filterResult').value;showHistory()}
+ if(['filterName','filterDate','filterResult'].includes(q.id)){nameFilter=$('#filterName').value;dateFilter=$('#filterDate').value;$('#filterDate').dataset.empty=String(!dateFilter);filter=$('#filterResult').value;showHistory('reset',q.id==='filterName'?220:0)}
 })
 document.addEventListener('change',e=>{
  if(e.target.id==='lockOpt'){const x=$('#roomPass');x.disabled=x.hidden=!e.target.checked;if(e.target.checked)x.focus()}

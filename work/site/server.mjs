@@ -256,14 +256,14 @@ async function analysis(f,deep,id){
 function profile(id){
  const stats={total:0,wins:0,losses:0,draws:0,red:{n:0,w:0},black:{n:0,w:0},streak:0,best:0,mates:0,recent:[]}
  let streak=0
- const rows=sql(`SELECT red,json_extract(body,'$.result.winner') AS winner,json_extract(body,'$.result.call') AS finish FROM games WHERE red=? OR black=? ORDER BY stamp ASC`).iterate(id,id)
+ const rows=sql(`SELECT me,outcome,json_extract(result,'$.call') AS finish FROM game_summaries WHERE player=? AND kind='xiangqi' ORDER BY stamp ASC,game ASC`).iterate(id)
  for(const g of rows){
-  const me=g.red===id?'red':'black',won=g.winner===me
+  const me=g.me?'black':'red',won=g.outcome==='胜'
   stats.total++;stats[me].n++
   if(won){stats.wins++;stats[me].w++;streak++;if(g.finish)stats.mates++}
-  else {if(!g.winner)stats.draws++;else stats.losses++;streak=0}
+  else {if(g.outcome==='和')stats.draws++;else stats.losses++;streak=0}
   stats.best=Math.max(stats.best,streak)
-  stats.recent.push(won?'胜':g.winner?'负':'和')
+  stats.recent.push(g.outcome)
   if(stats.recent.length>10)stats.recent.shift()
  }
  stats.streak=streak
@@ -337,12 +337,7 @@ async function rpc(a,id,ip,req,res){
  if(op==='who'){
   const r=occupied(id)||club.occupied(id);return {active:r?.code||'',inviteOrigin:localInvite(req)}
  }
- if(op==='history'){
-  const games=sql('SELECT red,body FROM games WHERE red=? OR black=? ORDER BY stamp DESC LIMIT 300').all(id,id).map(row=>{
-   const g=JSON.parse(row.body);return {game:g.game,me:row.red===id?'red':'black',red:g.red.name,black:g.black.name,ended:g.ended,result:g.result,count:g.moves.length}
-  })
-  return {games}
- }
+ if(op==='history')return club.archive.page(id,a,true)
  if(['review','analysis','saveLine','deleteLine','renameLine'].includes(op)){
   const g=gameFor(id,a.game)
   if(op==='review'){

@@ -1,0 +1,47 @@
+// The client knows the user's calendar day, including DST transitions.
+export function dayBounds(text){
+ if(!text)return {}
+ const [y,m,d]=text.split('-').map(Number)
+ const from=new Date(y,m-1,d).getTime(),to=new Date(y,m-1,d+1).getTime()
+ return Number.isFinite(from+to)?{from,to}:{}
+}
+export function pager({page,pages,total},classic=false){
+ if(!total||classic&&pages===1)return ''
+ const button=(n,label,off)=>`<button type="button" data-a="historyPage" class="${classic?'outline':'btn compact'}" data-v="${n}" ${off?'disabled':''}>${label}</button>`
+ return `<nav class="pageNav" aria-label="历史记录分页">${pages>1?button(page-1,'上一页',page<=1):''}
+  <span role="status">${classic?'':'共 '+total+' 局'}${pages>1?(classic?'':' · ')+page+' / '+pages+' 页':''}</span>
+  ${pages>1?button(page+1,'下一页',page===pages):''}</nav>`
+}
+
+// Each screen gets its own pager. Discard stale results even when browsers
+// cannot cancel a fetch that has already finished receiving its response.
+export function recordsLoader(api,paint){
+ let timer,request,page=1,anchor=null
+ return function load({kind,q,date,outcome},target=1,delay=0){
+  const rows=document.querySelector('#historyRows')
+  if(!rows)return
+  clearTimeout(timer);request?.abort()
+  const c=request=new AbortController()
+  const filters={kind,q,outcome,...dayBounds(date)}
+  if(target==='keep')target=page
+  else if(target==='reset'){anchor=null;target=1}
+  rows.setAttribute('aria-busy','true')
+  const execute=async()=>{
+   if(c.signal.aborted||!rows.isConnected)return
+   try{
+    const data=await api('history',{...filters,page:target,anchor},c.signal)
+    if(c.signal.aborted||!rows.isConnected)return
+    anchor=data.anchor;page=data.page
+    paint(rows,data)
+    rows.scrollTop=0
+   }catch{
+    if(c.signal.aborted||!rows.isConnected)return
+    rows.innerHTML=`<div class="empty"><p>暂时无法读取棋谱。</p><button type="button" class="btn outline" data-a="historyPage" data-v="${target}">重新读取</button></div>`
+   }finally{
+    if(request===c)rows.removeAttribute('aria-busy')
+   }
+  }
+  if(delay)timer=setTimeout(execute,delay)
+  else return execute()
+ }
+}

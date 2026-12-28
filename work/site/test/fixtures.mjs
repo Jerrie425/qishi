@@ -1,5 +1,6 @@
 import {createHash,randomUUID,randomBytes} from 'node:crypto'
 import {initial,play,key,defaults,rebuild,actionOf} from '../src/club/rules.js'
+import {initial as classicStart} from '../src/rules.js'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {join} from 'node:path'
@@ -68,4 +69,27 @@ export async function fixture(t,env={}){
   return json
  }
  return {db:await start(),who,rpc,stop,start,data}
+}
+
+export function archiveSeed(db,who,n=401,legacy=0){
+ const prototype=sample('go',4),start=Date.UTC(2026,1,3,4)
+ const records=[]
+ db.exec('BEGIN')
+ for(let i=0;i<n;i++){
+  const item={...prototype,game:'go-'+i,ended:start+Math.ceil(i/8)*86400000,code:String(710000+i),
+   players:[{name:'棋主',icon:2},{name:i?'访客'+i:'南风_X%',icon:3}],result:{winner:[0,1,-1][i%3],reason:i%3===2?'和棋':'超时'}}
+  insertGame(db,item,who)
+  records.push(item)
+ }
+ const clock={total:900,step:60,inc:0}
+ const write=db.prepare('INSERT INTO games VALUES(?,?,?,?,?)')
+ for(let i=0;i<legacy;i++){
+  const ended=start-i*10000
+  const g={game:'xq-'+i,code:String(310000+i),ended,red:{name:'棋主',icon:1},black:{name:'好友'+i,icon:0},moves:[],
+   cfg:{red:clock,black:clock,remove:[]},status:'ended',start:classicStart,
+   result:{winner:'red',reason:'认输'}}
+  write.run(g.game,digest(who),user(),ended,JSON.stringify(g))
+ }
+ db.exec('COMMIT')
+ return records
 }

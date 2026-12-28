@@ -1066,3 +1066,18 @@ body[data-fx=off] .airworthy :is(.machine),body[data-fx=off] .airworthy:after{an
 .engineInfo,.analysisWait:not(:empty){font-size:.9rem;line-height:1.65;color:var(--soft);overflow-wrap:anywhere;margin:.7rem 0}
 .analysisWait:empty{display:none}
 .evalTools[hidden],#qrCode[hidden]{display:none}
+
+#archiveNav{scroll-margin-top:12px}
+#archiveNav:not(:empty){padding-bottom:12px}
+#archiveBottom:not(:empty){padding-top:18px}
+.filters>*{min-width:0}
+.pageNav{display:flex;justify-content:center;align-items:center;gap:clamp(8px,2vw,22px);font-size:.9rem;font-variant-numeric:tabular-nums}
+.pageNav button{font-size:.95rem;min-height:40px;padding:6px clamp(8px,1vw,18px);white-space:nowrap}
+#historyRows[aria-busy=true]{opacity:.62;pointer-events:none;cursor:progress}
+@media(max-width:380px){.pageNav{font-size:.82rem;gap:6px}.pageNav button{font-size:.9rem;padding:4px 8px}}
+.dayPicker{position:relative;min-width:0}
+.dayPicker input{width:100%;min-width:0}
+.dayPicker span{display:none;pointer-events:none;position:absolute;inset:0 auto 0 .8rem;align-items:center;font-size:1rem;opacity:.76}
+.dayPicker input[data-empty=true]:not(:focus){color:transparent}
+.dayPicker input[data-empty=true]:not(:focus)::-webkit-date-and-time-value{color:transparent}
+.dayPicker input[data-empty=true]:not(:focus)+span{display:flex}

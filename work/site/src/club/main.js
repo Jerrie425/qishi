@@ -26,13 +26,13 @@ function toHall(message=''){
  if(message)toast(message)
  fetchHome().catch(fail)
 }
-function records(k='all'){
+function records(k='all',keep=false){
  reset();atmosphere()
- return historyPage(k).then(()=>atmosphere())
+ return historyPage(k,keep).then(()=>atmosphere())
 }
 function back(){
  if(ui.edit&&ui.r){enterRoom(ui.r);return}
- if(ui.page==='review')return records(ui.gameFilter)
+ if(ui.page==='review')return records(ui.gameFilter,true)
  if(ui.page==='room'){
   if(ui.r.status==='playing'&&ui.r.me>=0&&!ui.r.s.out?.includes(ui.r.me))
    return confirmIt('暂回棋室','对局仍在进行，计时继续。可从首页返回本局。',()=>toHall(),'回棋室')
@@ -136,6 +136,11 @@ async function handle(a,x,el){
  if(a==='revoke'){await api('pairRevoke');close();toast('接续码已作废');return}
  if(a==='copy')return copy(x)
  if(a==='history')return records()
+ if(a==='historyPage'){
+  await showRecords(+x)
+  $('#archiveNav')?.scrollIntoView({block:'start'})
+  return
+ }
  if(a==='recordsByGame')return records(x)
  if(a==='filter'){ui.gameFilter=x;$$('.gametabs button').forEach(b=>b.classList.toggle('selected',b.dataset.v===x));return showRecords()}
  if(a==='clearFilters'){ui.nameFilter=ui.outcome=ui.date='';return historyPage(ui.gameFilter)}
@@ -260,8 +265,8 @@ document.addEventListener('input',e=>{
  if(el.dataset.field)configField(el)
  if(el.dataset.vol){prefs[el.dataset.vol]=+el.value;el.nextElementSibling.value=el.value;save()}
  if(el.id==='haptic'){prefs.haptic=el.checked;save()}
- if(el.id==='opponent'){ui.nameFilter=el.value;showRecords()}
- if(el.id==='pickDate'){ui.date=el.value;showRecords()}
+ if(el.id==='opponent'){ui.nameFilter=el.value;showRecords('reset',220)}
+ if(el.id==='pickDate'){ui.date=el.value;el.dataset.empty=String(!el.value);showRecords()}
  if(el.id==='outcome'){ui.outcome=el.value;showRecords()}
  if(el.id==='ply')el.nextElementSibling.textContent=el.value+' / '+(ui.review.states.length-1)
 })

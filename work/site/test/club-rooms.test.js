@@ -79,7 +79,9 @@ test('八款共享房号与身份 · 互斥、接续、密码、观战席、移�
  old=await act(3,old,'_ready')
  old=await act(3,old,'_resign')
  const h=await request(3,'home')
- assert.equal(h.history[0].game,old.game);assert.equal(h.history[0].result.winner,1)
+ assert.equal(h.history,undefined);assert.equal(h.stats.xiangqi.losses,1)
+ const {games}=await request(3,'history')
+ assert.equal(games[0].game,old.game);assert.equal(games[0].result.winner,1)
 })
 test('五子棋 · 客户端过期保护、长轮询、重启恢复、悔棋、终局、私有分支与换边',async()=>{
  let r=await room(10,'gobang',{clocks:[{total:300,step:45,inc:10}]})

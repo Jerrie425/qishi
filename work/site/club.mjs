@@ -1,6 +1,6 @@
 import {isDice,retireDice,playDice,canRetract} from './src/club/dice.js'
 import {layoutFor,maskArmy,armyStart,retireArmy,validateLayout} from './src/club/army.js'
-import {didWin} from './src/club/rules.js'
+import {openArchives} from './archives.mjs'
 import {randomUUID,randomInt,createHash} from 'node:crypto'
 import {validate,initial,play,key,rebuild,markDead,scored,timeout,rotate,protectedSeat,actionOf,names} from './src/club/rules.js'
 import {retire} from './src/club/star.js'
@@ -15,7 +15,6 @@ const activeSeats=r=>r.players.map((_,p)=>p).filter(p=>!protectedSeat(r.s,p))
 const roomState=cfg=>({cfg,s:initial(cfg),game:randomUUID(),status:'waiting',moves:[],result:null,offer:null,reply:null,again:[],dead:[],confirmed:[],left:null,since:null,ended:null,started:null})
 const clockStart=r=>r.cfg.clocks.map(t=>t.total*1000||null)
 const rules=fn=>{try{return fn()}catch(err){requireOk(false,err.message||'请检查棋局规则')}}
-const lean=res=>({reason:res.reason,winner:res.winner,call:res.call})
 function arrange(cfg,old){
  if(cfg.kind!=='army')return
  cfg.layouts=cfg.adv.map((adv,i)=>{
@@ -38,6 +37,7 @@ export function createClub(ctx){
  CREATE INDEX IF NOT EXISTS club_player ON club_players(player,game);
  CREATE TABLE IF NOT EXISTS club_lines(owner TEXT,game TEXT,ply INTEGER,branch TEXT,label TEXT,body TEXT,stamp INTEGER,PRIMARY KEY(owner,game,ply,branch));
  CREATE TABLE IF NOT EXISTS club_cache(hash TEXT PRIMARY KEY,value TEXT NOT NULL);`)
+ const archive=openArchives(db,sql)
  const rooms=new Map(sql('SELECT * FROM club_rooms').all().map(row=>[row.code,JSON.parse(row.body)]))
  const online=new Map(),events=new Map(),cacheInFlight=new Map()
  const touch=(r,id)=>{if(place(r,id)>=0)online.set(r.code+id,now());else {const v=watcher(r,id);if(v)v.at=now()}}
@@ -121,27 +121,7 @@ export function createClub(ctx){
  const busy=(id,except)=>occupied(id,except)||legacyBusy(id)
  function home(id){
   const current=busy(id)
-  const rows=sql(`SELECT g.game AS game,g.stamp AS ended,g.kind AS kind,p.seat AS me,json_extract(g.body,'$.code') AS code,json_extract(g.body,'$.result.winners') AS winners,
-   json_extract(g.body,'$.players') AS players,json_extract(g.body,'$.result.winner') AS winner,
-   json_extract(g.body,'$.result.reason') AS reason,json_extract(g.body,'$.result.call') AS call,json_array_length(g.body,'$.moves') AS count
-   FROM club_games g JOIN club_players p ON p.game=g.game WHERE p.player=? ORDER BY g.stamp DESC`).all(id)
-  const history=rows.map(({players,winner,winners,reason,call,...item})=>({...item,result:{winner,winners:winners?JSON.parse(winners):undefined,reason,call},players:JSON.parse(players)}))
-  for(const row of sql(`SELECT id AS game,stamp AS ended,json_extract(body,'$.code') AS code,red,json_extract(body,'$.red') AS a,json_extract(body,'$.black') AS b,
-   json_extract(body,'$.result') AS result,json_array_length(body,'$.moves') AS count FROM games WHERE red=? OR black=? ORDER BY stamp DESC`).iterate(id,id)){
-   const {game,ended,count}=row,res=JSON.parse(row.result),winner=['red','black'].indexOf(res.winner)
-   history.push({game,code:row.code,kind:'xiangqi',ended,count,me:row.red===id?0:1,players:[publicUser(JSON.parse(row.a)),publicUser(JSON.parse(row.b))],result:lean({...res,winner})})
-  }
-  history.sort((a,b)=>b.ended-a.ended)
-  const stats={}
-  for(const g of history){
-   for(const name of [g.kind,'all']){
-    const s=stats[name]??={total:0,wins:0,losses:0,draws:0,streak:0}
-    const won=didWin(g.result,g.me)
-    if(won&&s.total===s.streak)s.streak++
-    s[won?'wins':g.result.winner<0?'draws':'losses']++;s.total++
-   }
-  }
-  return {active:current?.code||'',kind:current?(current.cfg.kind||'xiangqi'):'',history:history.slice(0,400),stats}
+  return {active:current?.code||'',kind:current?(current.cfg.kind||'xiangqi'):'',stats:archive.stats(id)}
  }
  function create(id,a){
   requireOk(!busy(id),'你还有未结束的房间，请先返回原房间')
@@ -422,6 +402,7 @@ export function createClub(ctx){
  }
  async function handle(a,id,ip,req,res){
   const op=a.op.slice(5),code=String(a.code||'')
+  if(op==='history')return archive.page(id,a)
   if(op==='home'){rate('chome'+id,60);return home(id)}
   if(['review','analysis','saveLine','deleteLine','renameLine'].includes(op))return reviewAction(a,op,id)
   if(op==='create'){rate('create'+ip,28);return create(id,a)}
@@ -453,5 +434,5 @@ export function createClub(ctx){
  setInterval(()=>{
   for(const r of rooms.values())if(r.status!=='playing'&&now()-r.updated>(r.status==='waiting'?3600000:7200000))forget(r)
  },60000).unref()
- return {handle,occupied,has:code=>rooms.has(code)}
+ return {handle,occupied,archive,has:code=>rooms.has(code)}
 }
