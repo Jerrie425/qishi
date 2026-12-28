@@ -1,3 +1,4 @@
+import {cursor,updated} from './room-updates.js'
 import {pager,recordsLoader} from './history.js'
 import {blocked,analysisError,runAnalysis,withProgress} from './analysis-progress.js'
 import {localPage as isHostMac,shareBase} from './invite.js'
@@ -437,11 +438,15 @@ async function watch(id){
    pollCtrl=new AbortController()
    const ctl=pollCtrl,t=setTimeout(()=>ctl.abort(),19500)
    let r
-   try{r=await api('wait',{code:room.code,rev:netError?-1:room.rev},ctl.signal)}finally{clearTimeout(t)}
+   try{r=await api('wait',{code:room.code,rev:netError?-1:room.rev,...(!netError?cursor(room):{})},ctl.signal)}finally{clearTimeout(t)}
    if(id!==syncId||!room)return
    if(r.closed)return endRoom(id,room.code,'已离开房间或被房主移出')
    if(netError){netError=false;dropStart=nextRetry=0;toast('已恢复连接')}
-   if(r.room)receive(r.room)
+   if(r.delta){
+    const next=updated(room,r.delta)
+    if(!next){await resync();continue}
+    if(next!==room)receive(next)
+   }else if(r.room)receive(r.room)
    else syncPresence(r)
    renderNetwork()
   }catch(e){
@@ -532,8 +537,13 @@ async function sendAction(op,extra={}){
  pending=true
  const {code,game,rev}=room,id=syncId
  try{
-  const data=await api(op,{code,rev,...extra},null,op==='ready'?10000:35000)
-  if(current(id,code)&&room.game===game&&data.room)receive(data.room)
+  const data=await api(op,{code,rev,...cursor(room),...extra},null,op==='ready'?10000:35000)
+  if(!current(id,code)||room.game!==game)return
+  if(data.delta){
+   const next=updated(room,data.delta)
+   if(!next)await resync()
+   else if(next!==room)receive(next)
+  }else if(data.room)receive(data.room)
  }catch(e){
   if(!current(id,code))return
   if(!exitIntent)toast(e.message)

@@ -4,6 +4,7 @@ import {openArchives} from './archives.mjs'
 import {randomUUID,randomInt,createHash} from 'node:crypto'
 import {validate,initial,play,key,rebuild,markDead,scored,timeout,rotate,protectedSeat,actionOf,names} from './src/club/rules.js'
 import {retire} from './src/club/star.js'
+import {previous,remember,canWait,packet} from './room-updates.mjs'
 import {batchAnalysis} from './analysis-batch.mjs'
 import {inspectPosition,clubEngine} from './club-engine.mjs'
 const now=()=>Date.now(),boot=now(),grace=120000
@@ -58,7 +59,7 @@ export function createClub(ctx){
   return {...record(r),...sanitize(r,id),rev,since,offer,reply,again,confirmed,locked:!!r.lock,host:r.owner===id,ownerSeat:place(r,r.owner),
    players:r.players.map(u=>u?{...publicUser(u),ready:u.ready,...connection(r,u)}:null),me:place(r,id),...roster(r,id)}
  }
- function persist(r){
+ function persist(r,base){
   r.rev++;r.updated=now()
   const save=r.status==='ended'&&!r.saved
   if(save)db.exec('BEGIN IMMEDIATE')
@@ -71,7 +72,7 @@ export function createClub(ctx){
    sql('INSERT OR REPLACE INTO club_rooms VALUES(?,?)').run(r.code,JSON.stringify(r))
    if(save)db.exec('COMMIT')
   }catch(e){if(save)db.exec('ROLLBACK');throw e}
-  rooms.set(r.code,r);wake(r)
+  rooms.set(r.code,r);remember(r,base);wake(r)
  }
  function forget(r){
   for(const u of r.players)if(u)online.delete(r.code+u.id)
@@ -177,7 +178,7 @@ export function createClub(ctx){
    const current=rooms.get(r.code)
    const common={inviteOrigin:localInvite(req)}
    if(!current||!access(current,id))return ctx.send(res,{closed:true})
-   if(current.rev!==a.rev)return ctx.send(res,{...common,room:view(current,id)})
+   if(current.rev!==a.rev)return ctx.send(res,{...common,...packet(current,id,a,view)})
    ctx.send(res,{...common,unchanged:true,presence:current.players.map(u=>connection(current,u)),...roster(current,id)})
   }
   const timer=setTimeout(update,9300)
@@ -260,6 +261,7 @@ export function createClub(ctx){
   }
   requireOk(p>=0,'观战席不能操作对局',403)
   requireOk(r.rev===a.rev,'棋局已更新，请同步后重试',409)
+  const base=previous(r,op)
   if(op==='kickWatch'&&id===r.owner){
    const v=viewers(r).find(v=>v.key===a.key)
    requireOk(v,'这位棋友已离开')
@@ -301,7 +303,7 @@ export function createClub(ctx){
     }else r.again.push(p)
    }else r.again=r.again.filter(q=>q!==p)
   }else requireOk(false,'本局已结束')
-  persist(r);return {room:view(r,id)}
+  persist(r,base);return packet(r,id,a,view)
  }
  function gameFor(id,game){
   requireOk(typeof game==='string','找不到棋谱')
@@ -426,8 +428,9 @@ export function createClub(ctx){
   }
   requireOk(access(r,id),'你还没有入座',403)
   touch(r,id)
-  if(op==='wait'&&r.rev===a.rev){waitFor(r,id,a,req,res);return}
-  if(['join','wait','sync'].includes(op))return {room:view(r,id)}
+  if(op==='wait'&&canWait(r,a)){waitFor(r,id,a,req,res);return}
+  if(op==='wait')return packet(r,id,a,view)
+  if(op==='join'||op==='sync')return {room:view(r,id)}
   return action(r,id,a,op)
  }
  setInterval(()=>{for(const r of rooms.values())if(r.status==='playing')expire(r)},160).unref()

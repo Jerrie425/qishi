@@ -11,6 +11,7 @@ import {fileURLToPath} from 'node:url'
 import {readFileSync,readdirSync,mkdirSync} from 'node:fs'
 import {resolve,join,extname} from 'node:path'
 import {setup,play,opp,adjudicate} from './src/rules.js'
+import {previous,remember,canWait,packet} from './room-updates.mjs'
 import {batchAnalysis} from './analysis-batch.mjs'
 import {evaluate,closeEngine,pikafish} from './engine.mjs'
 const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
@@ -116,10 +117,10 @@ function view(r,id){
  const {owner,red,black,lock,excluded,...pub}=r
  return {...pub,me:side,locked:!!lock,host:id===owner,red:seat('red'),black:seat('black'),...roster(r,id)}
 }
-function persist(r){
+function persist(r,base){
  r.rev++;r.updated=now()
  sql('INSERT OR REPLACE INTO rooms VALUES(?,?)').run(r.code,JSON.stringify(r))
- rooms.set(r.code,r)
+ rooms.set(r.code,r);remember(r,base)
  for(const cb of [...(listeners.get(r.code)||[])])cb()
 }
 function removeRoom(r){
@@ -164,6 +165,7 @@ function action(r,id,a){
  if(!c)invalid('你还没入座',403)
  if(a.op==='leave'){leave(r,id);return {left:true}}
  if(r.rev!==a.rev)invalid('棋局已更新，请同步后重试',409)
+ const base=previous(r,a.op)
  if(r.status==='waiting'){
   if(a.op==='config'&&r.owner===id){
    const [cfg,start]=config(a.cfg)
@@ -224,7 +226,7 @@ function action(r,id,a){
    r.game=randomUUID();r.status='waiting';r.moves=[];r.turn='red';r.left=null;r.result=null;r.ended=null;r.reply=null;r.again=[];r.started=null;r.since=null;r.initial=null
   }
  }else invalid('本局已结束')
- persist(r);return {room:view(r,id)}
+ persist(r,base);return packet(r,id,a,view)
 }
 function gameFor(id,game){
  if(typeof game!=='string')invalid('棋局不存在')
@@ -300,11 +302,11 @@ function send(res,data,status=200){
  res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',Vary:'Accept-Encoding','Content-Length':body.length,...(data.retryAfter?{'Retry-After':String(data.retryAfter)}:{}),...(enc?{'Content-Encoding':enc}:{})})
  res.end(body)
 }
-function waitFor(req,res,code,id,rev){
+function waitFor(req,res,code,id,a){
  const check=()=>{
   const r=rooms.get(code)
   if(!r||!access(r,id))return send(res,{closed:true})
-  if(r.rev!==rev)return send(res,{room:view(r,id),inviteOrigin:localInvite(req)})
+  if(r.rev!==a.rev)return send(res,{...packet(r,id,a,view),inviteOrigin:localInvite(req)})
   return send(res,{unchanged:true,inviteOrigin:localInvite(req),presence:{red:presenceFor(r,'red'),black:presenceFor(r,'black')},...roster(r,id),online:sideOf(r,id)?presenceFor(r,opp(sideOf(r,id)))?.online??false:false})
  }
  const set=listeners.get(code)||new Set();listeners.set(code,set)
@@ -421,8 +423,9 @@ async function rpc(a,id,ip,req,res){
   if(!['sync','wait','spectate'].includes(op))invalid('观战席不能操作对局',403)
  }
  present(r,id)
- if(op==='wait'&&r.rev===a.rev){waitFor(req,res,code,id,a.rev);return}
- if(['join','spectate','sync','wait'].includes(op))return {room:view(r,id)}
+ if(op==='wait'&&canWait(r,a)){waitFor(req,res,code,id,a);return}
+ if(op==='wait')return packet(r,id,a,view)
+ if(['join','spectate','sync'].includes(op))return {room:view(r,id)}
  return action(r,id,a)
 }
 const files=new Map()

@@ -2,6 +2,7 @@ import {travelControls,turnLine} from './travel-controls.js'
 import {isDice,canRetract} from './dice.js'
 import {landed} from './flight.js'
 import QRCode from 'qrcode'
+import {cursor,updated} from '../room-updates.js'
 import {shareBase} from '../invite.js'
 import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
 import {apply} from './themes.js'
@@ -271,10 +272,14 @@ async function reconnect(id,fast=false){
  while(session===id&&ui.r){
   const req=controller=new AbortController(),{code,rev}=ui.r
   try{
-   const a=await api(fast?'sync':'wait',{code,rev},req.signal)
+   const a=await api(fast?'sync':'wait',{code,rev,...(!fast?cursor(ui.r):{})},req.signal)
    if(session!==id)return
    if(a.closed){callbacks.closed?.('房间已关闭或你已被移出');return}
-   if(a.room){
+   if(a.delta){
+    const next=updated(ui.r,a.delta)
+    if(!next){fast=true;continue}
+    if(next!==ui.r)ingest(next)
+   }else if(a.room){
     if(ui.r.rev!==a.room.rev)ingest(a.room)
     else syncRoster(a.room.players,a.room)
    }else if(a.presence)syncRoster(a.presence,a)
@@ -317,13 +322,17 @@ export async function change(op,args={}){
  ui.pending=true
  const id=session
  try{
-  const a=await api(op,{code:r.code,rev:r.rev,...args})
+  const a=await api(op,{code:r.code,rev:r.rev,...cursor(r),...args})
   if(id!==session)return
   if(a.left){callbacks.left?.();return}
-  if(a.room)ingest(a.room)
+  if(a.delta){
+   const next=updated(ui.r,a.delta)
+   if(!next){resync();return}
+   if(next!==ui.r)ingest(next)
+  }else if(a.room)ingest(a.room)
   if(ui.modal==='audience')guests()
   network(false)
-  return a.room
+  return ui.r
  }catch(e){
   if(id===session){resync();throw e}
  }finally{if(session===id)ui.pending=false}
