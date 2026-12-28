@@ -42,6 +42,9 @@ session(async({make,url})=>{
  }
  await open(h,'松')
  const first=await create('red',true)
+ assert.equal(await h.locator('.qrcode').isVisible(),false)
+ assert.equal(await h.locator('[data-a=copyLink]').isVisible(),false)
+ await visible(h,'.localOnly')
  await open(g,'竹',first)
  await visible(h,'[data-a=ready]:enabled')
  const ready=hold(),sent=hold()
@@ -82,7 +85,7 @@ session(async({make,url})=>{
  // Race long-poll closure against the leave reply in both orders. A delayed reply
  // must not clear a newly created game's URL or session storage.
  for(const first of ['wait','leave','lost']){
-  const delayed=hold(),seen=hold()
+  const delayed=hold()
   let intercepted=false
   await h.route('**/api',async r=>{
    const kind=op(r.request())
@@ -91,7 +94,7 @@ session(async({make,url})=>{
    if(first==='lost'&&kind==='leave')return r.abort()
    if(!intercepted&&((first==='wait'&&kind==='leave')||
       (first!=='wait'&&kind==='wait'&&(await response.json()).closed))){
-    intercepted=true;seen.release()
+    intercepted=true
     await delayed.barrier
    }
    await r.fulfill({response}).catch(()=>{})

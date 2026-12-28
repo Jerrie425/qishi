@@ -1,3 +1,4 @@
+import {localPage as isHostMac,shareBase} from './invite.js'
 import {media,paced,actionStart} from './traffic.js'
 import {reportFor,rankMove} from './report.js'
 import {beginAtmosphere} from './impact.js'
@@ -39,7 +40,6 @@ function mark(i=myIcon(),side=''){
 }
 const spectating=()=>room?.me==='watch'
 
-const isHostMac=['127.0.0.1','localhost'].includes(location.hostname)
 let codeArg=new URLSearchParams(location.search).get('room')||''
 const roomText=code=>code.slice(0,3)+' '+code.slice(3)
 const human=(n)=>n<10?'0'+n:String(n)
@@ -54,7 +54,7 @@ async function api(op,data={},signal,timeout=35000){
  }catch(e){if(signal?.aborted)throw e;throw Error('网络连接中断，请重试')}finally{clearTimeout(timer);finish?.()}
  if(!res.ok)throw Object.assign(Error(json.error||'请求失败'),{status:res.status})
  if(op!=='wait'&&op!=='analysis'&&Date.now()-t<4500)serverDelta=json.now-(t+Date.now())/2
- if((isHostMac||json.inviteOrigin?.startsWith('https://'))&&typeof json.inviteOrigin==='string'&&json.now>=lastOriginAt){
+ if(typeof json.inviteOrigin==='string'&&json.now>=lastOriginAt){
   lastOriginAt=json.now
   if(inviteOrigin!==json.inviteOrigin){
    inviteOrigin=json.inviteOrigin
@@ -415,11 +415,13 @@ function audienceHTML(){
 function showRoomInfo(){
  const r=room,viewer=spectating(),enemy=r[opp(r.me)]
  modal('roomInfo',viewer?'好友观战':'好友房 · '+roomText(r.code),`<div class="detailSheet">${details(r)}</div>
+ <p class="localOnly" hidden>当前仅本机可用，暂时无法分享邀请链接。</p>
  <div class="roomTools">${btn('copyCode','复制房间号','outline','copy')}${btn('copyLink','复制入座链接','outline','link')}${r.cfg.watch?btn('copyWatch','复制观战链接','outline','image'):''}
  ${!viewer?btn('pairOut','换设备接续','outline','swap'):''}${btn('rules','行棋规则','outline','help')}</div>
  ${r.locked?'<p class="fineprint">已设进房密码，请另行告诉受邀棋友。</p>':''}
  ${r.host&&r.status==='waiting'&&enemy?'<div class="rosterItem">'+mark(enemy.icon)+'<span>'+esc(enemy.name)+'</span>'+btn('kick','移出棋友','smallText')+'</div>':''}
  <div id="audience">${audienceHTML()}</div>`)
+ refreshInvite()
 }
 
 async function watch(id){
@@ -538,20 +540,24 @@ async function sendAction(op,extra={}){
 }
 const formatTime=ms=>ms==null?'不限时':(human(Math.floor(Math.max(0,Math.ceil(ms/1000))/60))+':'+human(Math.max(0,Math.ceil(ms/1000))%60))
 function link(){
- if(isHostMac&&!inviteOrigin)return ''
- return (inviteOrigin||location.origin)+'/xiangqi?room='+room.code
+ const base=shareBase(inviteOrigin)
+ return base?base+'/xiangqi?room='+room.code:''
 }
 function refreshInvite(){
- const holder=$('.qrcode'),button=$('[data-a=copyLink]'),url=link()
- if(button){
-  button.title=url
-  if(holder){
-   button.innerHTML=icon('link')+(inviteOrigin.startsWith('https:')?'复制公网邀请链接':inviteOrigin?'复制局域网链接':isHostMac?'检查邀请链接':'复制邀请链接')
-  }
+ const holder=$('.qrcode'),url=link()
+ for(const b of $$('[data-a=copyLink],[data-a=copyWatch]')){
+  b.hidden=!url
+  b.title=url+(url&&b.dataset.a==='copyWatch'?'&watch=1':'')
+  if(url&&b.closest('.invite'))b.innerHTML=icon('link')+(url.startsWith('https:')?'复制公网邀请链接':inviteOrigin?'复制局域网链接':'复制邀请链接')
  }
+ for(const el of $$('.localOnly'))el.hidden=!!url
  if(!holder)return
+ const tip=$('.inviteTip')
+ if(tip)tip.hidden=!url
+ holder.hidden=!url
+ if(holder.dataset.url===url)return
  holder.dataset.url=url
- if(!url){holder.textContent='等待网络';return}
+ if(!url){holder.replaceChildren();return}
  QRCode.toDataURL(url,{width:240,margin:3,color:{dark:'#102b23',light:'#fff7dd'}})
   .then(src=>{if(holder.dataset.url===url)holder.innerHTML='<img alt="扫码入座" src="'+src+'">'})
   .catch(()=>{if(holder.dataset.url===url)holder.textContent='请复制链接'})
@@ -580,15 +586,14 @@ function drawRoom(animate=false,keep=null){
   main.innerHTML=`<section class="arena setup waiting"><aside class="aside">${details(r)}${btn('rules','行棋规则','quiet','help')}</aside>
    <div class="boardbox"><div id="board"></div></div><aside class="panel control waitPanel">
    <div class="titlebar"><h2>${viewer?'好友观战':'好友房'}${r.locked?' <small>有密码</small>':''}</h2>${r.host?btn('edit','修改设置','smallText','settings'):btn('rules','行棋规则','smallText','help')}</div>
-   <div class="invite"><div class="qrcode"></div><div><small>邀请棋友 · 房间号</small><strong>${roomText(r.code)}</strong>${btn('copyLink','复制邀请链接','textGold','link','title="'+esc(link())+'"')}</div></div>
+   <div class="invite"><div class="qrcode"></div><div><small>邀请棋友 · 房间号</small><strong>${roomText(r.code)}</strong><small class="localOnly" hidden>当前仅本机可用</small>${btn('copyLink','复制邀请链接','textGold','link','title="'+esc(link())+'"')}</div></div>
    ${r.cfg.watch?'<div class="watchLine">'+audience+watchLink+'</div>':''}
    ${line}<div class="readylist">${player(r,'red',true)}${player(r,'black',true)}</div>${line}
    <section class="compactSummary">${details(r)}</section>
-   <p class="tiny">${viewer?'双方准备后将自动进入观战席':r[h]?'双方准备后开局，红方先行':r.locked?'请将密码单独告诉好友':'把链接发给棋友，或扫码入座'}</p>
+   <p class="tiny${!viewer&&!r[h]?' inviteTip':''}">${viewer?'双方准备后将自动进入观战席':r[h]?'双方准备后开局，红方先行':r.locked?'请将密码单独告诉好友':'把链接发给棋友，或扫码入座'}</p>
    ${viewer?btn('back','退出观战','outline primary'):btn('ready',r[c].ready?'取消准备':r[h]?'准备开局':'等待对方加入','gold primary','',r[h]?'':'disabled')}
    <div class="waitActions">${btn('roomInfo','房间管理','subprimary','settings')}${r.host&&r[h]?btn('kick','移出棋友','subprimary'):btn('rules','行棋规则','subprimary')}</div>
    </aside></section>`
-  refreshInvite()
  }else{
   const o=viewer?null:r.offer
   const offer=o?`<div class="offer">${o.side===c?'已申请':'对方申请'}${o.kind==='undo'?'悔棋 '+o.count+' 手':'和棋'}${o.side===c?btn('cancelReq','撤回','textGold'):btn('decline','拒绝')+btn('accept','同意','gold')}</div>`:''
@@ -604,6 +609,7 @@ function drawRoom(animate=false,keep=null){
   if(list)list.scrollTop=list.scrollHeight
   if(done&&!animating)result(r)
  }
+ refreshInvite()
  if(keep){
   keep.removeAttribute('aria-busy')
   $('#board').replaceWith(keep)

@@ -2,6 +2,7 @@ import {travelControls,turnLine} from './travel-controls.js'
 import {isDice,canRetract} from './dice.js'
 import {landed} from './flight.js'
 import QRCode from 'qrcode'
+import {shareBase} from '../invite.js'
 import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
 import {apply} from './themes.js'
 import {side,summary,protectedSeat,didWin} from './rules.js'
@@ -27,12 +28,17 @@ export function stopRoom(){
 }
 export function roomURL(r,watch=false){
  const path='/?room='+r.code+(watch?'&watch=1':'')
- return (ui.origin||location.origin)+path
+ const base=shareBase(ui.origin)
+ return base?base+path:''
 }
 export async function invite(watch=false){
  const r=ui.r
  if(!r)return
+ ui.refreshInvite=()=>invite(watch)
  const url=roomURL(r,watch)
+ if(!url)return dialog('invite','房间信息',`<div class="invitePane"><div class="joinCode">${human(r.code)}</div>
+  <p class="hint">当前仅本机可用。连接到可共享的网络后，这里会显示邀请链接和二维码。</p>
+  ${btn('close','知道了','primary wide')}</div>`)
  dialog('invite',watch?'邀请观战':'邀请棋友',`<div class="invitePane">
  <div class="joinCode">${human(r.code)}${tool('copy','copy','复制房间号',val(r.code))}</div>
  <canvas id="qrCode" aria-label="房间二维码"></canvas>

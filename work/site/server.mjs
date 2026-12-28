@@ -3,7 +3,7 @@ import {games as clubGames} from './src/club/rules.js'
 import {createClub} from './club.mjs'
 import {closeClubEngines} from './club-engine.mjs'
 import {createServer} from 'node:http'
-import {networkInterfaces} from 'node:os'
+import {invitation} from './invitation.mjs'
 import {brotliCompressSync,gzipSync,constants} from 'node:zlib'
 import {createHash,randomInt,randomUUID,randomBytes,scryptSync,timingSafeEqual} from 'node:crypto'
 import {DatabaseSync} from 'node:sqlite'
@@ -318,19 +318,7 @@ function rate(k,n,ms=60000){
  if(!meter||meter.until<now())limits.set(k,meter={count:0,until:now()+ms})
  if(++meter.count>n)invalid('操作过于频繁，请稍后再试',429)
 }
-// A host playing via loopback must never send friends a link to their own 127.0.0.1.
-function localInvite(req){
- const host=req.headers.host||''
- const loopback=req.socket.remoteAddress==='127.0.0.1'&&/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)&&!req.headers['cf-connecting-ip']&&!req.headers['x-forwarded-for']
- try{
-  const fixed=readFileSync(new URL('../run/xiangqi-origin',import.meta.url),'utf8').trim()
-  if(/^https:\/\/[a-z\d-]+\.[a-z\d-]+\.ts\.net:8443$/i.test(fixed))return fixed
- }catch{}
- if(!loopback)return ''
- const list=networkInterfaces()
- const ip=[...(list.en0||[]),...Object.values(list).flat()].find(a=>a.family==='IPv4'&&!a.internal&&/^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(a.address))
- return ip?'http://'+ip.address+':'+req.socket.localPort:''
-}
+const localInvite=req=>invitation(req,server)
 const club=createClub({db,sql,send,watcher,roster,unregister,audience,viewers,checkEntry,touchAudience,roomPassword,nick,seal,rate,localInvite,lineLabel,legacy:rooms,legacyBusy:occupied})
 async function rpc(a,id,ip,req,res){
  const op=a.op,code=String(a.code||'')

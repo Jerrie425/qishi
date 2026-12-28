@@ -107,7 +107,12 @@ export async function api(op,args={},signal){
   const v=await res.json()
   if(!res.ok)throw Object.assign(Error(v.error||'请求失败'),{status:res.status})
   if(!wait&&op!=='analysis'&&Date.now()-t<5000)ui.clock=v.now-(t+Date.now())/2
-  if(v.inviteOrigin)ui.origin=v.inviteOrigin
+  if(typeof v.inviteOrigin==='string'&&v.now>=(ui.originAt||0)){
+   ui.originAt=v.now
+   const changed=ui.origin!==v.inviteOrigin
+   ui.origin=v.inviteOrigin
+   if(changed&&ui.modal==='invite')ui.refreshInvite?.()
+  }
   return v
  }catch(e){if(signal?.aborted||e.status)throw e;throw Error('暂时连不上棋室，请检查网络')}
  finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);end?.()}
