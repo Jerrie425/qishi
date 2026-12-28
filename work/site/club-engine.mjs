@@ -1,3 +1,4 @@
+import {engineStatus} from './engine-status.mjs'
 import {armyAnalysis} from './club-army.mjs'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
@@ -15,6 +16,8 @@ class BoardEngine{
  constructor(name,path,exe,args=[]){
   this.name=name;this.dir=join(folder,path);this.file=join(this.dir,exe);this.args=args
   this.queue=Promise.resolve();this.calls=0
+  const required=path==='go'?['model.bin.gz','analysis.cfg']:path==='rapfiles'?['config.toml','mix9svqfreestyle_bsmix.bin.lz4','mix9svqstandard_bs15.bin.lz4']:[]
+  this.health=engineStatus(name,this.file,required,()=>this.calls,16,path+'/')
  }
  close(){
   clearTimeout(this.idle)
@@ -30,11 +33,13 @@ class BoardEngine{
   return p
  }
  run(command,parse){
-  if(this.calls>15)throw Error('分析任务较多，请稍后再试')
+  this.health.check()
   this.calls++
   const work=()=>new Promise((resolve,reject)=>{
    clearTimeout(this.idle)
-   const fresh=!this.child,p=this.open()
+   const fresh=!this.child
+   let p
+   try{p=this.open()}catch{return reject(this.health.failed())}
    const timer=setTimeout(()=>this.close(),14000)
    this.callback=line=>{
     try{
@@ -46,7 +51,7 @@ class BoardEngine{
      resolve(data)
     }catch{
      clearTimeout(timer);this.callback=null;this.close()
-     reject(Error(this.name+' 分析暂不可用，请重试'))
+     reject(line===null||fresh?this.health.failed():Object.assign(Error(this.name+' 未能分析这个局面'),{status:503}))
     }
    }
    p.stdin.write((typeof command==='function'?command(fresh):command)+'\n')
@@ -59,6 +64,8 @@ class BoardEngine{
 const west=new BoardEngine('Stockfish','stockfish','stockfish-macos-universal')
 const five=new BoardEngine('Rapfi','rapfiles','rapfi')
 const go=new BoardEngine('KataGo','go','katago',['analysis','-config','analysis.cfg','-model','model.bin.gz'])
+const engines={go,chess:west,gobang:five}
+export const clubEngine=kind=>engines[kind]?.health
 export function closeClubEngines(){for(const e of [west,five,go])e.close()}
 function linePV(s,history,actions){
  const pv=[],keys=history.map(key)

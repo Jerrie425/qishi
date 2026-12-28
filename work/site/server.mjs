@@ -11,7 +11,8 @@ import {fileURLToPath} from 'node:url'
 import {readFileSync,readdirSync,mkdirSync} from 'node:fs'
 import {resolve,join,extname} from 'node:path'
 import {setup,play,opp,adjudicate} from './src/rules.js'
-import {evaluate,closeEngine} from './engine.mjs'
+import {batchAnalysis} from './analysis-batch.mjs'
+import {evaluate,closeEngine,pikafish} from './engine.mjs'
 const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
 const root=fileURLToPath(new URL('./public/',import.meta.url)), dir=resolve(process.env.DATA_DIR||fileURLToPath(new URL('../state/',import.meta.url)))
 mkdirSync(dir,{recursive:true})
@@ -244,11 +245,11 @@ function lineLabel(label,fallback){
  if(typeof label!=='string')return fallback
  return [...label.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').trim()].slice(0,18).join('')||fallback
 }
-async function analysis(f,deep=false){
+async function analysis(f,deep,id){
  const key=deep?'deep1050:'+f:f
  let q=sql('SELECT body FROM analysis WHERE f=?').get(key)
  if(q)return {...JSON.parse(q.body),mode:deep?'deep':'quick'}
- const value=await evaluate(f,deep)
+ const value=await evaluate(f,deep,()=>rate(`pikafish:${id}`,200))
  sql('INSERT OR IGNORE INTO analysis VALUES(?,?)').run(key,JSON.stringify(value))
  return {...value,mode:deep?'deep':'quick'}
 }
@@ -296,7 +297,7 @@ function send(res,data,status=200){
  if(res.writableEnded||res.destroyed)return
  const raw=Buffer.from(JSON.stringify({...data,now:now()})),enc=raw.length>1100?encoding(res.req):''
  const body=compressBytes(raw,enc,3)
- res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',Vary:'Accept-Encoding','Content-Length':body.length,...(enc?{'Content-Encoding':enc}:{})})
+ res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',Vary:'Accept-Encoding','Content-Length':body.length,...(data.retryAfter?{'Retry-After':String(data.retryAfter)}:{}),...(enc?{'Content-Encoding':enc}:{})})
  res.end(body)
 }
 function waitFor(req,res,code,id,rev){
@@ -315,8 +316,8 @@ function waitFor(req,res,code,id,rev){
 const limits=new Map()
 function rate(k,n,ms=60000){
  let meter=limits.get(k)
- if(!meter||meter.until<now())limits.set(k,meter={count:0,until:now()+ms})
- if(++meter.count>n)invalid('操作过于频繁，请稍后再试',429)
+ if(!meter||meter.until<=now())limits.set(k,meter={count:0,until:now()+ms})
+ if(++meter.count>n)throw Object.assign(Error('操作过于频繁，请稍后再试'),{status:429,retryAfter:Math.max(1,Math.ceil((meter.until-now())/1000))})
 }
 const localInvite=req=>invitation(req,server)
 const club=createClub({db,sql,send,watcher,roster,unregister,audience,viewers,checkEntry,touchAudience,roomPassword,nick,seal,rate,localInvite,lineLabel,legacy:rooms,legacyBusy:occupied})
@@ -347,7 +348,7 @@ async function rpc(a,id,ip,req,res){
   if(op==='review'){
    const branches=variationsFor(id,g.game)
    const lines=Object.fromEntries(Object.entries(branches).map(([k,b])=>[k,b[0].line]))
-   return {game:g,lines,branches}
+   return {game:g,lines,branches,engine:pikafish.state()}
   }
   const i=bounds(a.ply,g.moves.length);let f=i?g.moves[i-1].fen:g.start
   const list=variations(id,g.game,i)
@@ -371,17 +372,21 @@ async function rpc(a,id,ip,req,res){
    return {line:out,branch,branches:variations(id,g.game,i)}
   }
   const deep=a.mode==='deep'
-  rate('analysis'+id,200)
   if(a.branch!=null){
    const b=(a.branch===true?list[0]:list.find(v=>v.id===a.branch))?.line
    if(!b?.length)invalid('请先保存分支')
    for(const m of b)f=play(f,m,1).fen
-   return {evaluation:await analysis(f,deep)}
+   return {evaluation:await analysis(f,deep,id)}
   }
   const positions=[g.start,...g.moves.map(m=>m.fen)]
-  const indexes=[...new Set([i,...(Array.isArray(a.more)?a.more.slice(0,deep?3:5).map(x=>bounds(x,g.moves.length)):[])])]
-  const values=await Promise.all(indexes.map(async n=>[n,await analysis(positions[n],deep)]))
-  return {values:Object.fromEntries(values)}
+  const indexes=[...new Set([i,...(Array.isArray(a.more)?a.more.slice(0,63).map(x=>bounds(x,g.moves.length)):[])])]
+  const result=await batchAnalysis({
+   entries:indexes.map(ply=>({ply,key:(deep?'deep1050:':'')+positions[ply]})),
+   read:keys=>sql('SELECT f AS key,body FROM analysis WHERE f IN (SELECT value FROM json_each(?))').all(keys),
+   compute:({ply})=>analysis(positions[ply],deep,id),budget:deep?4:6,cacheOnly:a.cacheOnly===true
+  })
+  for(const v of Object.values(result.values))v.mode=deep?'deep':'quick'
+  return result
  }
  if(op==='create'){
   rate('create'+ip,28);if(occupied(id)||club.occupied(id))invalid('你还有未结束的房间，请先返回原房间')
@@ -492,7 +497,7 @@ const server=createServer(async(req,res)=>{
    if(['create','join','spectate','sync','wait','config','club.create','club.join','club.sync','club.wait','club.home','club.config'].includes(data.op))response.inviteOrigin=localInvite(req)
    send(res,response)
   }
- }catch(e){send(res,{error:e.status||e.message?.startsWith('请保留')||e.message?.includes('棋规')||e.message?.includes('让子')||e.message?.includes('分析')?e.message:'请求无效，请重试'},e.status||400)}
+ }catch(e){send(res,{retryAfter:e.retryAfter,engine:e.engine,values:e.values,error:e.status||e.message?.startsWith('请保留')||e.message?.includes('棋规')||e.message?.includes('让子')||e.message?.includes('分析')?e.message:'请求无效，请重试'},e.status||400)}
 })
 server.keepAliveTimeout=35000;server.requestTimeout=22000;server.headersTimeout=15000
 setInterval(()=>{for(const r of rooms.values())if(r.status==='playing')timeOut(r)},130).unref()

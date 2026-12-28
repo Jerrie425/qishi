@@ -1,5 +1,5 @@
 // Optional browser QA. Run against a temporary server and database only.
-const {mkdtempSync,rmSync}=require('node:fs')
+const {mkdtempSync,rmSync,symlinkSync,copyFileSync,mkdirSync,readdirSync}=require('node:fs')
 const {tmpdir}=require('node:os')
 const {join,resolve}=require('node:path')
 const {once}=require('node:events')
@@ -7,12 +7,20 @@ const {spawn}=require('node:child_process')
 const {chromium,webkit}=require('playwright')
 const assert=require('node:assert/strict')
 
-module.exports=async function session(test,env={}){
+module.exports=async function session(test,{bare=false,env={}}={}){
  const dir=mkdtempSync(join(tmpdir(),'qishi-browser-'))
- const service=spawn(process.execPath,['server.mjs'],{cwd:resolve(__dirname,'../..'),env:{...process.env,HOST:'127.0.0.1',PORT:'0',DATA_DIR:dir,...env},stdio:['ignore','pipe','inherit']})
+ const source=resolve(__dirname,'../..'),cwd=bare?join(dir,'site'):source
+ if(bare){
+  mkdirSync(cwd)
+  for(const f of readdirSync(source).filter(f=>f.endsWith('.mjs')||f==='package.json'))copyFileSync(join(source,f),join(cwd,f))
+  for(const f of ['node_modules','public','src'])symlinkSync(join(source,f),join(cwd,f),'dir')
+ }
+ const service=spawn(process.execPath,['server.mjs'],{cwd,env:{...process.env,HOST:'127.0.0.1',PORT:'0',DATA_DIR:dir,...env},stdio:['ignore','pipe','inherit']})
  let browser
  try{
-  const [out]=await once(service.stdout,'data')
+  const running=await Promise.race([once(service.stdout,'data'),once(service,'exit').then(()=>null)])
+  assert.ok(running,'临时服务启动失败')
+  const [out]=running
   const url='http://127.0.0.1:'+String(out).trim().split(' ').at(-1)
   const mobile=!!process.env.WK
   browser=await (mobile?webkit:chromium).launch(mobile?{}:{channel:'chrome'})

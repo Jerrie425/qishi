@@ -1,3 +1,4 @@
+import {blocked,analysisError,runAnalysis,withProgress} from './analysis-progress.js'
 import {localPage as isHostMac,shareBase} from './invite.js'
 import {media,paced,actionStart} from './traffic.js'
 import {reportFor,rankMove} from './report.js'
@@ -29,6 +30,7 @@ document.addEventListener('load',event=>{
  if(event.target.matches?.('.brushmark img'))event.target.parentNode?.classList.add('painted')
 },true)
 let page='entry',room=null,active='',cfg,editing=false,modalKind='',sand=null,review=null,gameList=[],filter='',dateFilter='',nameFilter='',animating=false
+let analysisCtrl
 let syncId=0,pollCtrl=null,serverDelta=0,netError=false,pending=false,analysisCycle=0,auto=0,toastTimer,dialogOk=null,moveToken=0,recentSync=0
 let inviteOrigin='',lastOriginAt=0,watchArg=new URLSearchParams(location.search).get('watch')==='1'
 let viewingBlack=false,joinWatch=false,draftPass='',usePass=false,keepPass=false,nextRetry=0,dropStart=0
@@ -46,13 +48,16 @@ const human=(n)=>n<10?'0'+n:String(n)
 function toast(msg,ttl=2750){const box=$('#notice');box.textContent=msg;box.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.remove('visible'),ttl)}
 async function api(op,data={},signal,timeout=35000){
  const finish=op==='wait'?null:actionStart()
- const t=Date.now(),ctrl=signal?null:new AbortController(),timer=ctrl?setTimeout(()=>ctrl.abort(),timeout):null
+ const t=Date.now(),ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),timeout)
+ const abort=()=>ctrl.abort()
+ if(signal?.aborted)abort()
+ else signal?.addEventListener('abort',abort,{once:true})
  let res,json
  try{
-  res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Player':identity},body:JSON.stringify({op,...data}),priority:'high',signal:signal||ctrl.signal,cache:'no-store'})
+  res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Player':identity},body:JSON.stringify({op,...data}),priority:'high',signal:ctrl.signal,cache:'no-store'})
   json=await res.json()
- }catch(e){if(signal?.aborted)throw e;throw Error('网络连接中断，请重试')}finally{clearTimeout(timer);finish?.()}
- if(!res.ok)throw Object.assign(Error(json.error||'请求失败'),{status:res.status})
+ }catch(e){if(signal?.aborted)throw e;throw Error('网络连接中断，请重试')}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);finish?.()}
+ if(!res.ok)throw analysisError(json,res)
  if(op!=='wait'&&op!=='analysis'&&Date.now()-t<4500)serverDelta=json.now-(t+Date.now())/2
  if(typeof json.inviteOrigin==='string'&&json.now>=lastOriginAt){
   lastOriginAt=json.now
@@ -81,7 +86,7 @@ function prepareFinale(){
 }
 function go(name){
  page=name;document.body.dataset.page=name
- if(page!=='review'){stopAuto();analysisCycle++}
+ if(page!=='review'){stopAuto();analysisCycle++;analysisCtrl?.abort()}
  if(name!=='room'){document.body.classList.remove('offline');document.getElementById('connection')?.replaceChildren()}
  if(name==='room'||name==='config'||name==='review'){
   if(name==='room'&&room?.status==='playing'&&prefs.fx!=='off')prepareFinale()
@@ -100,6 +105,7 @@ function modal(kind,title,html,wide=false){
  overlay.querySelector('input:not([type=range]),button')?.focus({preventScroll:true})
 }
 function closeModal(){
+ if(modalKind==='branches')review?.branchCtrl?.abort()
  clearInterval(pairTimer)
  if(modalKind==='audio'){silence();clearFx()}
  modalKind='';overlay.innerHTML='';dialogOk=null
@@ -700,7 +706,7 @@ async function saveLine(){
 const dateLabel=t=>{let d=new Date(t);return d.getFullYear()+'-'+human(d.getMonth()+1)+'-'+human(d.getDate())}
 const timeLabel=t=>human(new Date(t).getHours())+':'+human(new Date(t).getMinutes())
 async function historyView(){
- closeModal();stopPoll();room=null;review=null;history.replaceState(null,'',location.pathname)
+ review?.branchCtrl?.abort();closeModal();stopPoll();room=null;review=null;history.replaceState(null,'',location.pathname)
  go('history');header('历史记录','返回大厅')
  main.innerHTML=`<section class="panel archives enter"><div class="titlebar"><h2>历史记录</h2><small id="gameCount"></small></div>
  <div class="searchFilters"><input id="filterName" placeholder="查找对手" value="${esc(nameFilter)}"><input type="date" id="filterDate" aria-label="对局日期" value="${dateFilter}"><select id="filterResult" aria-label="对局胜负">${['','胜','负','和'].map(x=>'<option value="'+x+'" '+(x===filter?'selected':'')+'>'+(x?'我方'+x:'全部结果')+'</option>').join('')}</select>${tool('clearFilters','reset','清除筛选')}</div>
@@ -722,6 +728,7 @@ async function openReview(id){
  review={...data,i:0,cache,mode:'quick',values:cache.quick,branches:data.branches||{},branchValues:{},rated:{},flip:data.game.me==='black',working:false,analysing:false,failed:false}
  header('历史记录　/　复盘分析','历史记录')
  drawReview()
+ if(blocked(review.engine))await analyse(true)
 }
 function verdict(n){if(!n)return '和棋';return color(n)+'胜'}
 function score(v){
@@ -777,7 +784,10 @@ function reportModal(){
 }
 function reviewAnalysis(){
  const r=review,i=r.i,g=r.game,m=g.moves[i],curr=r.values[i],best=curr?.pv[0],issue=delta(i+1),n=g.moves.length
- const modes=analysisTabs(r)
+ const unavailable=blocked(r.engine)
+ const modes=(r.engine?.message?'<p class="engineInfo">'+esc(r.engine.message)+(unavailable?' 仍可回放、推演和导出棋谱。':'')+'</p>':'')+
+  (unavailable?'':analysisTabs(r))+'<p class="analysisWait" role="status">'+esc(r.notice)+'</p>'
+ if(unavailable&&!Object.keys(r.values).length)return modes
  if(!r.analysing)return `<div class="analysisIntro">${modes}<p>${r.mode==='deep'?'每局面约 1 秒，适合细看关键变化。':'先看局势起伏和三处关键着。'}</p>${btn('analyse','分析棋局','gold primary','bars')}</div>`
  const done=Object.keys(r.values).length,complete=done===n+1,reason=insight(curr,r.values[i+1],m,issue)
  const tips=Object.keys(r.values).map(Number).filter(x=>x&&delta(x)&&!['首选','妙手'].includes(delta(x)))
@@ -785,9 +795,9 @@ function reviewAnalysis(){
  return `${modes}<div class="scoreline"><span>红方视角　<b>${score(curr)}</b></span><small>${curr?.depth?'深度 '+curr.depth+' · ':''}${r.failed?'未完成':complete?'完成分析':done+' / '+(n+1)}</small></div>
  ${chart()}<div class="sides"><small>开局</small>${tips.length?btn('key','失分 · '+tips.length+' 处 ›','smallText'):''}<small>第 ${n} 手</small></div>
  ${report?btn('report','<span>整局总结</span><small>红 '+report.red+'　黑 '+report.black+'</small>'+icon('go',15),'summaryButton'):''}
- ${r.failed?btn('analyse','重试分析','outline primary'):''}
+ ${!unavailable&&!complete?(r.working?btn('stopAnalysis','停止分析','smallText'):btn('analyse','继续分析','outline primary')):''}
  ${m?`<div class="comparison"><div><span class="bad">实战</span>${m.note}　<small class="${['首选','妙手'].includes(issue)?'good':'bad'}">${issue||''}</small></div>
- <div><span class="good">建议</span>${best?.note||'正在计算'}</div></div>`:'<p>本局结束 · '+g.result.reason+'</p>'}
+ <div><span class="good">建议</span>${best?.note||(r.working&&!unavailable?'正在计算':'暂无分析')}</div></div>`:'<p>本局结束 · '+g.result.reason+'</p>'}
  ${reason?'<p class="insight">'+reason+'</p>':''}
  ${best&&m?'<div class="variation">'+curr.pv.map(u=>u.note).join('　')+'</div>':''}
  ${r.branchValues[i]?'<div class="good">保存分支末局　'+score(r.branchValues[i])+'</div>':''}
@@ -797,7 +807,7 @@ function modeSelect(v){
  const r=review
  if(!r||v===r.mode)return
  const running=r.analysing
- ++analysisCycle;r.working=false;r.failed=false;r.analysing=false
+ ++analysisCycle;analysisCtrl?.abort();r.working=false;r.failed=false;r.analysing=false;r.notice=""
  r.mode=v;r.values=r.cache[v];r.branchValues={}
  if(running)analyse()
  else drawReview()
@@ -812,7 +822,7 @@ function listBranches(){
  modal('branches',(r.i?'第 '+r.i+' 手':'初始局面')+' · 沙盘分支',`<p class="fineprint">本局面已存 ${items.length} / 12 条，仅自己可见。</p><div class="branchRows">${items.map((v,j)=>`<div class="branchItem">
  <div class="titlebar"><h3>${esc(v.label)}</h3><span data-eval="${esc(v.id)}">${r.rated[r.mode+v.id]?score(r.rated[r.mode+v.id]):v.line.length+' 手'}</span></div>
  <p>${lineText(r,v.line)}</p>
- <div>${[['branch','试走'],['branchScore','分析分支'],['labelBranch','改名'],['dropBranch','删除']].map(([action,label])=>btn(action,label,'smallText','','data-v="'+j+'"')).join('')}</div></div>`).join('')}</div>
+ <div>${[['branch','试走'],['branchScore','分析分支'],['labelBranch','改名'],['dropBranch','删除']].filter(([a])=>a!=='branchScore'||!blocked(r.engine)).map(([action,label])=>btn(action,label,'smallText','','data-v="'+j+'"')).join('')}</div></div>`).join('')}</div>
  ${btn('emptyLine','新建分支','gold primary','sand')}`)
 }
 function resetBranches(r,ply,list){
@@ -834,7 +844,13 @@ async function rateBranch(v){
  const target=$('[data-eval="'+entry.id+'"]')
  if(target)target.textContent='分析中…'
  try{
-  const x=await api('analysis',{game:r.game.game,ply,branch:entry.id,mode})
+  const args={game:r.game.game,ply,branch:entry.id,mode}
+  const ctrl=r.branchCtrl=new AbortController()
+  const x=await withProgress(()=>api('analysis',args,ctrl.signal),ctrl.signal,t=>{
+   if(target?.isConnected)target.textContent=t||'分析中…'
+   else if(t)toast(t)
+  })
+  if(!x)return
   if(r!==review||r.mode!==mode)return
   r.rated[mode+entry.id]=x.evaluation
   if(target?.isConnected)target.textContent=score(x.evaluation)
@@ -842,7 +858,11 @@ async function rateBranch(v){
    r.branchValues[ply]=x.evaluation
    if(!r.analysing)analyse();else drawReview()
   }
- }catch(e){if(target?.isConnected)target.textContent='未完成';throw e}
+ }catch(e){
+  if(target?.isConnected)target.textContent='未完成'
+  if(r===review&&e.engine){r.engine=e.engine;drawReview()}
+  throw e
+ }
 }
 
 function drawReview(animate=false){
@@ -858,7 +878,7 @@ function drawReview(animate=false){
  <div class="titlebar"><h3>${r.i?m.note:'初始局面'}</h3><span class="smallText">${r.i} / ${n} 手</span></div>
  <input type="range" min="0" max="${n}" value="${r.i}" id="seek" aria-label="棋谱进度" ${!n?'disabled':''}>
  <div class="navset">${[['start','首步'],['prev','上一步'],[auto?'pause':'play',auto?'暂停':'自动播放'],['go','下一步'],['end','末步']].map(([k,t],i)=>tool('nav'+i,k,t,(!n||i<2&&!r.i||i>2&&r.i===n)?'disabled':'')).join('')}</div>
- ${r.lines[r.i]?'<div class="row saved">'+btn('branchList','已存分支 · '+r.branches[r.i].length+' 条','smallText','sand')+btn('branchScore','分析分支','smallText','bars')+'</div>':''}
+ ${r.lines[r.i]?'<div class="row saved">'+btn('branchList','已存分支 · '+r.branches[r.i].length+' 条','smallText','sand')+ (blocked(r.engine)?'':btn('branchScore','分析分支','smallText','bars'))+'</div>':''}
  ${btn('sandbox','在沙盘试走','gold primary','sand',m?.result?'disabled':'')}
  </div></div></section>`
  reviewBoard(animate)
@@ -876,22 +896,37 @@ function jumpTo(i,fromAuto=false){
  if(j===r.game.moves.length)stopAuto()
  drawReview(ani)
 }
-async function analyse(){
- const r=review;if(!r||r.working)return
- r.analysing=true;r.failed=false;r.working=true;drawReview()
- const seq=++analysisCycle,n=r.game.moves.length
+async function analyse(restore=false){
+ const r=review;if(!r||r.working||!restore&&blocked(r.engine))return
+ r.analysing=true;r.failed=false;r.working=true;r.notice='';drawReview()
+ const seq=++analysisCycle,n=r.game.moves.length,mode=r.mode
+ const ctrl=analysisCtrl=new AbortController(),{signal}=ctrl
+ const notice=text=>{
+  if(seq!==analysisCycle||r!==review)return
+  r.notice=text
+  const el=$('#analysis .analysisWait')
+  if(el)el.textContent=text
+ }
  try{
-  while(seq===analysisCycle&&r===review){
-   const todo=[...new Set([r.i,r.i+1,r.i-1,...Array.from({length:n+1},(_,i)=>i)])].filter(i=>i>=0&&i<=n&&!r.values[i])
-   if(!todo.length)break
-   const {values}=await api('analysis',{game:r.game.game,mode:r.mode,ply:todo[0],more:todo.slice(1,r.mode==='deep'?4:6)})
-   if(seq!==analysisCycle||r!==review)return
-   Object.assign(r.values,values)
+  const plan=[r.i,r.i+1,r.i-1,...Array.from({length:n+1},(_,i)=>i)].filter(i=>i>=0&&i<=n&&!r.values[i])
+  await runAnalysis({api,game:r.game.game,mode,plan,budget:mode==='deep'?4:6,signal,notice,cacheOnly:restore,
+   accept:values=>{
+    if(seq!==analysisCycle||r!==review)return
+    Object.assign(r.values,values)
+    if(r.engine?.status==='busy')r.engine=null
+    if($('#analysis'))$('#analysis').innerHTML=reviewAnalysis()
+    reviewBoard()
+   }})
+ }catch(e){
+  if(seq!==analysisCycle||r!==review||signal.aborted)return
+  if(e.engine)r.engine=e.engine
+  else if(!restore){r.failed=true;toast(e.message)}
+ }finally{
+  if(seq===analysisCycle&&r===review){
+   r.working=false;r.notice=''
    if($('#analysis'))$('#analysis').innerHTML=reviewAnalysis()
-   reviewBoard()
   }
- }catch(e){if(seq===analysisCycle){r.failed=true;toast(e.message)}}
- finally{if(seq===analysisCycle){r.working=false;if($('#analysis'))$('#analysis').innerHTML=reviewAnalysis()}}
+ }
 }
 function exportGame(){
  const g=review.game
@@ -1113,6 +1148,7 @@ async function doAction(a,v,el){
   case 'nav3':jumpTo(review.i+1);break
   case 'nav4':jumpTo(review.game.moves.length);break
   case 'analyse':await analyse();break
+  case 'stopAnalysis':analysisCtrl?.abort();break
   case 'key':{const list=Object.keys(review.values).map(Number).filter(x=>x&&delta(x)&&!['首选','妙手'].includes(delta(x)));jumpTo((list.find(n=>n>review.i+1)||list[0])-1);break}
   case 'export':exportGame();break
  }

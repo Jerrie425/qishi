@@ -4,7 +4,8 @@ import {didWin} from './src/club/rules.js'
 import {randomUUID,randomInt,createHash} from 'node:crypto'
 import {validate,initial,play,key,rebuild,markDead,scored,timeout,rotate,protectedSeat,actionOf,names} from './src/club/rules.js'
 import {retire} from './src/club/star.js'
-import {inspectPosition} from './club-engine.mjs'
+import {batchAnalysis} from './analysis-batch.mjs'
+import {inspectPosition,clubEngine} from './club-engine.mjs'
 const now=()=>Date.now(),boot=now(),grace=120000
 const requireOk=(ok,msg='请求不正确',status=400)=>{if(!ok)throw Object.assign(Error(msg),{status})}
 const validIndex=(v,n)=>Number.isInteger(v)&&v>=0&&v<n
@@ -342,11 +343,28 @@ export function createClub(ctx){
   }
   return result
  }
- async function calculate(h,moves,deep){
-  const hash=createHash('sha256').update(JSON.stringify(['v3a',deep,h[0],moves.map(actionOf),h.at(-1)])).digest('hex')
+ // Reuse only immutable, finished positions, after checking the player's access.
+ // Keep a small bounded cache even when many people open long reviews.
+ const replayCache=new Map()
+ function replay(g){
+  if(replayCache.has(g.game))return replayCache.get(g.game)
+  const states=rebuild(g.cfg,g.moves)
+  if(states.length<=1600){
+   if(replayCache.size>=3)replayCache.delete(replayCache.keys().next().value)
+   replayCache.set(g.game,states)
+  }
+  return states
+ }
+ const cacheKey=(deep,h,moves)=>createHash('sha256').update(JSON.stringify(['v3a',deep,h[0],moves.map(actionOf),h.at(-1)])).digest('hex')
+ async function calculate({h,moves,key:hash},deep,id){
   const cached=sql('SELECT value FROM club_cache WHERE hash=?').get(hash)
   if(cached)return JSON.parse(cached.value)
   if(cacheInFlight.has(hash))return cacheInFlight.get(hash)
+  const engine=clubEngine(h[0].kind)
+  if(engine){
+   engine.check()
+   rate('newEngine'+id,100)
+  }else rate('strategy'+id,500)
   const task=inspectPosition(h,moves,deep).then(value=>{
    sql('INSERT OR IGNORE INTO club_cache VALUES(?,?)').run(hash,JSON.stringify(value))
    return value
@@ -359,7 +377,7 @@ export function createClub(ctx){
   if(op==='review'){
    const branches={}
    for(const row of sql('SELECT DISTINCT ply FROM club_lines WHERE owner=? AND game=?').all(id,game))branches[row.ply]=variations(id,game,row.ply)
-   return {game:g,branches}
+   return {game:g,branches,engine:clubEngine(g.cfg.kind)?.state()}
   }
   const i=a.ply
   requireOk(validIndex(i,g.moves.length+1),'请先选择局面')
@@ -370,7 +388,7 @@ export function createClub(ctx){
    else sql('UPDATE club_lines SET label=? WHERE owner=? AND game=? AND ply=? AND branch=?').run(ctx.lineLabel(a.label,v.label),id,game,i,v.id)
    return {branches:variations(id,game,i)}
   }
-  const history=rebuild(g.cfg,g.moves),isFinal=ply=>ply===g.moves.length&&(isDice(g.cfg.kind)||g.result.lines||g.result.details||g.result.winners||['逼和','子力不足','五次重复','75 回合规则','满盘和棋'].includes(g.result.reason))
+  const history=replay(g),isFinal=ply=>ply===g.moves.length&&(isDice(g.cfg.kind)||g.result.lines||g.result.details||g.result.winners||['逼和','子力不足','五次重复','75 回合规则','满盘和棋'].includes(g.result.reason))
   if(op==='saveLine'){
    requireOk(Array.isArray(a.line)&&a.line.length>0&&a.line.length<=120&&!isFinal(i),'请从可行棋的局面保存 1 至 120 手')
    const m=[]
@@ -381,24 +399,26 @@ export function createClub(ctx){
    sql('INSERT OR REPLACE INTO club_lines VALUES(?,?,?,?,?,?,?)').run(id,game,i,branch,label,body,now())
    return {branch,branches:variations(id,game,i)}
   }
-  rate('newEngine'+id,100)
-  const deep=a.mode==='deep'
-  const value=async(ply,variation)=>{
+  const deep=a.mode==='deep',dice=isDice(g.cfg.kind)
+  const entry=(ply,variation)=>{
    const h=history.slice(0,ply+1),moves=g.moves.slice(0,ply)
    const final=variation?variationMoves(h,moves,variation):isFinal(ply)?g.result:null
-   if(final||h.at(-1).scoring)return {source:'终局',metric:'result',result:final||{winner:-1,reason:'等待数子'},pv:[]}
-   if(isDice(g.cfg.kind))return inspectPosition(h,moves,deep)
-   return calculate(h,moves,deep)
+   if(final||h.at(-1).scoring)return {ply,value:{source:'终局',metric:'result',result:final||{winner:-1,reason:'等待数子'},pv:[]}}
+   return {ply,h,moves,key:dice?null:cacheKey(deep,h,moves)}
   }
+  const compute=e=>dice?inspectPosition(e.h,e.moves,deep):calculate(e,deep,id)
   if(a.branch!=null){
    requireOk(v,'请先保存分支')
-   return {evaluation:await value(i,v.line)}
+   const e=entry(i,v.line)
+   return {evaluation:e.value||await compute(e)}
   }
-  const indexes=[...new Set([i,...(Array.isArray(a.more)?a.more.slice(0,isDice(g.cfg.kind)?59:deep||g.cfg.kind==='go'?1:4):[])])]
+  const indexes=[...new Set([i,...(Array.isArray(a.more)?a.more.slice(0,63):[])])]
   requireOk(indexes.every(ply=>validIndex(ply,history.length)),'步数超出棋谱')
-  const values={}
-  for(const n of indexes)values[n]=await value(n)
-  return {values}
+  return batchAnalysis({
+   entries:indexes.map(ply=>entry(ply)),
+   read:keys=>sql('SELECT hash AS key,value AS body FROM club_cache WHERE hash IN (SELECT value FROM json_each(?))').all(keys),
+   compute,budget:dice?60:deep||g.cfg.kind==='go'?2:5,cacheOnly:a.cacheOnly===true
+  })
  }
  async function handle(a,id,ip,req,res){
   const op=a.op.slice(5),code=String(a.code||'')

@@ -1,4 +1,5 @@
 import {$,$$,ui,btn,tool,val,icon,esc,api,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,date,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
+import {blocked,runAnalysis,withProgress} from '../analysis-progress.js'
 import {apply} from './themes.js'
 import {side,summary,rebuild,actionOf,shorthand} from './rules.js'
 import {coord,area} from './grid.js'
@@ -30,10 +31,11 @@ export async function review(game,kind){
  const g=a.game,k=g.cfg.kind
  close();clearEnd();closeSand();stopRoom();ui.r=null;quitReview()
  setPage('review');apply(k);atmosphere()
- ui.review={game:g,states:rebuild(g.cfg,g.moves),branches:a.branches,branchEval:{},i:0,timer:null,data:{quick:{},deep:{}},analyzing:false,progress:0,tab:'score',dark:false}
+ ui.review={game:g,engine:a.engine,notice:'',states:rebuild(g.cfg,g.moves),branches:a.branches,branchEval:{},i:0,timer:null,data:{quick:{},deep:{}},analyzing:false,progress:0,tab:'score',dark:false}
  ui.flip=k==='chess'&&g.me===1
  title(names[k]+'复盘');saveURL('review='+encodeURIComponent(game));header()
  showReview()
+ if(blocked(a.engine))await analyze('restore')
 }
 function runMove(v,i,auto){
  const before=v.states[v.i],next=v.states[i],m=v.game.moves[i-1]
@@ -222,14 +224,16 @@ function keyMoments(v){
 }
 function analysisView(v){
  const g=v.game,q=value(v,v.i),rated=annotate(v,v.i),notes=keyMoments(v),done=Object.keys(current(v)).length,n=v.states.length
- const running=v.analyzing
- const labelText=running?'停止分析':done>=n?'全局已分析':'全局分析'
+ const running=v.analyzing,off=blocked(v.engine)
+ const labelText=running?'停止分析':done>=n?'全局已分析':done?'继续全局分析':'全局分析'
  return `<div class="analysisContent">
   ${g.result.details&&v.i===n-1?scoring(g.s,g.result.details):''}
-  ${q?details(q,v):`<div class="unknown"><strong>${engineNames[g.cfg.kind]}</strong>
+  ${v.engine?.message?'<p class="engineInfo">'+esc(v.engine.message)+(off?' 仍可回放、推演和导出棋谱。':'')+'</p>':''}
+  <p class="analysisWait" role="status">${esc(v.notice)}</p>
+  ${q?details(q,v):off?'':`<div class="unknown"><strong>${engineNames[g.cfg.kind]}</strong>
     <p>${running?'正在评估棋局…':g.cfg.kind==='flight'?'按已知点数比较起飞、推进、击回与反击风险。':g.cfg.kind==='estate'?'比较每席净资产、租金风险和地块预算。':g.cfg.kind==='army'?'结束后按完整布阵分析，比较子力与攻守路线。':g.cfg.kind==='star'?'比较连跳路线、落后弹珠与各席剩余距离。':'评估本手局势，查看参考走法和全局转折。'}</p></div>`}
   ${rated?`<div class="rating"><b class="${rated.cl}">${rated.label}</b>${rated.text}${rated.drop>=8?btn('jump','回看前一手','flat compact','prev',val(v.i-1)):''}</div>`:''}
-  <div class="evalTools">
+  <div class="evalTools" ${off?'hidden':''}>
   ${btn('quick','分析当前','primary compact','bars',disabled(running))}${btn('deep','深入分析','compact','search',disabled(running))}
   ${btn(running?'stopAnalysis':'allAnalysis',labelText+(done?'　'+done+'/'+n:''),'compact wide',running?'pause':'route',disabled(!running&&done>=n))}
   </div>
@@ -240,10 +244,10 @@ function analysisView(v){
 function branchList(v){
  const list=v.branches[v.i]||[]
  const other=Object.keys(v.branches).filter(n=>+n!==v.i&&v.branches[n].length)
- return `<div class="branchContent">${btn('sand','推演新分支','primary wide','sand',disabled(isFinal(v)))}
+ return `<div class="branchContent"><p class="analysisWait" role="status">${esc(v.notice)}</p>${btn('sand','推演新分支','primary wide','sand',disabled(isFinal(v)))}
  ${list.map(b=>`<article class="variation">
  <div><b>${esc(b.label)}</b>${tool('rename','edit','重命名',val(b.id))}${tool('remove','trash','删除',val(b.id))}</div><small>从第 ${v.i} 手推演 · ${b.line.length} 手</small>
- <div class="actions">${btn('loadLine','打开','compact','sand',val(b.id))}${btn('lineEval','分析末局','compact','bars',val(b.id)+disabled(v.analyzing))}</div>
+ <div class="actions">${btn('loadLine','打开','compact','sand',val(b.id))}${blocked(v.engine)?'':btn('lineEval','分析末局','compact','bars',val(b.id)+disabled(v.analyzing))}</div>
  ${details(v.branchEval[b.id],v,b.id)}</article>`).join('')||'<small>推演后保存，分支只有你可见。</small>'}
  ${other.length?`<div class="critical"><b>其他分支</b>${other.map(i=>btn('jump','第 '+i+' 手 · '+v.branches[i].length+' 条','flat compact','route',val(i))).join('')}</div>`:''}</div>`
 }
@@ -255,30 +259,48 @@ function showScores(){
  ${v.tab==='branches'?branchList(v):analysisView(v)}`
 }
 async function analyze(mode,branch=null){
- const v=ui.review
- if(!v||v.analyzing)return
+ const v=ui.review,restore=mode==='restore'
+ if(!v||v.analyzing||!restore&&blocked(v.engine))return
  stopAuto(v);renderBoard()
- const deep=mode==='deep',all=mode==='allAnalysis',n=v.states.length
- const ctrl=v.ctrl=new AbortController()
- v.analyzing=true;showScores()
+ const deep=mode==='deep',all=mode==='allAnalysis'||restore
+ const ctrl=v.ctrl=new AbortController(),{signal}=ctrl
+ const active=()=>v===ui.review&&ctrl===v.ctrl&&!signal.aborted
+ const notice=text=>{
+  if(!active())return
+  v.notice=text
+  const el=$('#evaluation .analysisWait')
+  if(el)el.textContent=text
+ }
+ v.notice='';v.analyzing=true;showScores()
  try{
   if(branch){
-   const a=await api('analysis',{game:v.game.game,branch,ply:v.i,mode:'deep'},ctrl.signal)
-   v.branchEval[branch]=a.evaluation
+   const args={game:v.game.game,branch,ply:v.i,mode:'deep'}
+   const a=await withProgress(()=>api('analysis',args,signal),signal,notice)
+   if(active())v.branchEval[branch]=a.evaluation
    return
   }
   const plan=all?[v.i,...v.states.map((_,j)=>j)]:[v.i,...(v.i?[v.i-1]:[])]
-  const data=v.data[deep?'deep':'quick']
-  const q=[...new Set(plan)].filter(i=>deep?!data[i]:!value(v,i))
-  while(q.length&&!ctrl.signal.aborted){
-   const [ply,...more]=q.splice(0,isDice(v.game.cfg.kind)?60:deep||v.game.cfg.kind==='go'?2:5)
-   const {values}=await api('analysis',{game:v.game.game,mode:deep?'deep':'quick',ply,more},ctrl.signal)
-   if(v!==ui.review||ctrl.signal.aborted)return
-   Object.assign(data,values)
+  const level=deep?'deep':'quick',data=v.data[level],kind=v.game.cfg.kind
+  const q=plan.filter(i=>deep?!data[i]:!value(v,i))
+  await runAnalysis({api,game:v.game.game,mode:level,plan:q,signal,notice,cacheOnly:restore,
+   budget:isDice(kind)?60:deep||kind==='go'?2:5,sweep:!isDice(kind),
+   accept:values=>{
+    if(!active())return
+    Object.assign(data,values)
+    if(v.engine?.status==='busy')v.engine=null
+    showScores()
+   }})
+ }catch(e){
+  if(!active())return
+  if(e.engine)v.engine=e.engine
+  else if(!restore){v.notice='分析中断，进度已保留。';throw e}
+ }finally{
+  if(v===ui.review&&ctrl===v.ctrl){
+   v.analyzing=false
+   if(!v.notice.startsWith('分析中断'))v.notice=''
    showScores()
   }
- }catch(e){if(!ctrl.signal.aborted)throw e}
- finally{if(v===ui.review&&ctrl===v.ctrl){v.analyzing=false;showScores()}}
+ }
 }
 export async function renameLine(form){
  const v=ui.review

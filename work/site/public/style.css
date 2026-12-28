@@ -854,3 +854,6 @@ body[data-theme="4"]{--felt:#23406d;--deepfelt:#102348;--sky-color:#122445}
 .modal .actions button[aria-busy=true]::before{content:"";display:inline-block;width:.83em;height:.83em;vertical-align:-.08em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;margin-right:.48em;animation:exitSpin .82s linear infinite}
 @keyframes exitSpin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.modal .actions button[aria-busy=true]::before{animation:none}}
+
+.engineInfo,.analysisWait:not(:empty){font-size:.9rem;line-height:1.65;color:var(--sub);overflow-wrap:anywhere;margin:.7rem 0}
+.analysisWait:empty{display:none}

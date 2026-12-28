@@ -1,3 +1,4 @@
+import {analysisError} from '../analysis-progress.js'
 import {teamName} from './army.js'
 import {icons} from '../icons.js'
 import {prefs,arm,prepare,mute,sound,save,silence} from '../audio.js'
@@ -105,7 +106,7 @@ export async function api(op,args={},signal){
   const res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Player':db.getItem('chess_token')},
    body:JSON.stringify({op:op.startsWith('pair')?op:'club.'+op,...args}),cache:'no-store',priority:'high',signal:c.signal})
   const v=await res.json()
-  if(!res.ok)throw Object.assign(Error(v.error||'请求失败'),{status:res.status})
+  if(!res.ok)throw analysisError(v,res)
   if(!wait&&op!=='analysis'&&Date.now()-t<5000)ui.clock=v.now-(t+Date.now())/2
   if(typeof v.inviteOrigin==='string'&&v.now>=(ui.originAt||0)){
    ui.originAt=v.now
