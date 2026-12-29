@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url'
 import {readFileSync,readdirSync,mkdirSync} from 'node:fs'
 import {resolve,join,extname} from 'node:path'
 import {setup,play,opp,adjudicate} from './src/rules.js'
-import {previous,remember,canWait,packet} from './room-updates.mjs'
+import {previous,remember,canWait,packet,sameAdmission} from './room-updates.mjs'
 import {batchAnalysis} from './analysis-batch.mjs'
 import {evaluate,closeEngine,pikafish} from './engine.mjs'
 const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
@@ -35,7 +35,7 @@ const sql=s=>db.prepare(s),rooms=new Map(sql('SELECT * FROM rooms').all().map(ro
 const now=()=>Date.now(),sideOf=(r,id)=>['red','black'].find(c=>r[c]?.id===id),sides=['red','black']
 const invalid=(why,status=400)=>{throw Object.assign(Error(why),{status})}
 const seal=n=>Number.isInteger(n)&&n>=0&&n<8?n:0
-const seat=(id,name,icon)=>({id,name,icon:seal(icon),ready:false})
+const seat=(id,name,icon)=>({id,key:randomUUID(),name,icon:seal(icon),ready:false})
 const digest=text=>createHash('sha256').update(text).digest('hex')
 const grace=120000,pairs=new Map(),audience=new Map()
 function roomPassword(value,previous){
@@ -113,10 +113,13 @@ function presenceFor(r,c){
  const last=presence.get(r.code+p.id)||Math.max(bootAt,r.started||0)
  return {online:now()-last<26000,until:last+grace}
 }
+// Existing saved rooms predate admission keys. Their current game provides
+// a stable fallback until the player leaves and joins again.
+const admission=(r,c,id)=>c==='watch'?watcher(r,id)?.key:r[c]?.key||r.game
 function view(r,id){
  const side=sideOf(r,id)||'watch',seat=c=>!r[c]?null:{name:r[c].name,icon:seal(r[c].icon),ready:r[c].ready,...presenceFor(r,c)}
  const {owner,red,black,lock,excluded,creation,...pub}=r
- return {...pub,me:side,locked:!!lock,host:id===owner,red:seat('red'),black:seat('black'),...roster(r,id)}
+ return {...pub,me:side,seatKey:admission(r,side,id),locked:!!lock,host:id===owner,red:seat('red'),black:seat('black'),...roster(r,id)}
 }
 function persist(r,base){
  r.rev++;r.updated=now()
@@ -129,10 +132,17 @@ function removeRoom(r){
  for(const cb of [...(listeners.get(r.code)||[])])cb()
  for(const c of sides)if(r[c])presence.delete(r.code+r[c].id)
 }
-function finish(r,result){
- r.status='ended';r.result=result;r.ended=now();r.offer=null;r.again=[]
- const {me,host,guests,locked,watchers,...g}=view(r,r.owner)
+function finish(r,result,ended=now()){
+ r.status='ended';r.result=result;r.ended=ended;r.offer=null;r.again=[]
+ const {me,host,guests,locked,watchers,seatKey,...g}=view(r,r.owner)
  sql('INSERT OR IGNORE INTO games VALUES(?,?,?,?,?)').run(r.game,r.red.id,r.black.id,r.ended,JSON.stringify(g))
+}
+// Only manual endings still have a running clock. A move has already
+// settled the mover's time and increment. A timeout charges just its cap.
+function stopClock(r,result){
+ const ended=now(),c=r.turn
+ if(r.left[c]!==null)r.left[c]=Math.max(0,r.left[c]-Math.max(0,ended-r.since))
+ finish(r,result,ended)
 }
 function timeOut(r){
  if(r.status!=='playing')return false
@@ -141,13 +151,16 @@ function timeOut(r){
  if(r.left[c]!==null)r.left[c]=Math.max(0,r.left[c]-cap)
  finish(r,{winner:opp(c),reason:'超时'});persist(r);return true
 }
-function leave(r,id){
+function leave(r,id,cancelAgain){
  const c=sideOf(r,id)
  if(!c)return
  if(r.status==='playing')invalid('请先结束正在进行的对局')
  if(r.status==='waiting'){
   if(r.owner===id){removeRoom(r);return}
   r[c]=null;r[opp(c)].ready=false;persist(r)
+ }else if(r.again.includes(c)||cancelAgain){
+  // Increment the revision even if an earlier rematch request is still in flight.
+  r.again=r.again.filter(side=>side!==c);persist(r)
  }
 }
 function occupied(id,except){
@@ -164,8 +177,8 @@ function move(r,c,m){
 function action(r,id,a){
  const c=sideOf(r,id)
  if(!c)invalid('你还没入座',403)
- if(a.op==='leave'){leave(r,id);return {left:true}}
- if(r.rev!==a.rev)invalid('棋局已更新，请同步后重试',409)
+ if(a.op==='leave'){leave(r,id,a.cancelAgain===true);return {left:true}}
+ if(r.rev!==a.rev||a.game!=null&&r.game!==a.game)invalid('棋局已更新，请同步后重试',409)
  const base=previous(r,a.op)
  if(r.status==='waiting'){
   if(a.op==='config'&&r.owner===id){
@@ -192,11 +205,11 @@ function action(r,id,a){
   if(a.op==='disconnectDraw'){
    const t=r.cfg[r.turn]
    if(t.total||t.step||r.turn===c||!disconnected(r,r.turn))invalid('当前还不能申请断线和棋')
-   finish(r,{winner:'',reason:'断线和棋'})
+   stopClock(r,{winner:'',reason:'断线和棋'})
   }else if(a.op==='move'){
    if(c!==r.turn)invalid('请等对方走棋')
    move(r,c,a)
-  }else if(a.op==='resign')finish(r,{winner:opp(c),reason:'认输'})
+  }else if(a.op==='resign')stopClock(r,{winner:opp(c),reason:'认输'})
   else if(['draw','undo'].includes(a.op)){
    if(r.offer)invalid('已有待处理的请求')
    const count=r.turn===c?2:1
@@ -206,7 +219,7 @@ function action(r,id,a){
    const o=r.offer
    if(o.side===c&&a.accept)invalid('需要对方同意')
    if(a.accept){
-    if(o.kind==='draw')finish(r,{winner:'',reason:'双方同意和棋'})
+    if(o.kind==='draw')stopClock(r,{winner:'',reason:'双方同意和棋'})
     else{
      r.moves.splice(-o.count);r.turn=o.side;r.left={...(r.moves.at(-1)?.left||r.initial)};r.since=now()
     }
@@ -324,7 +337,11 @@ function rate(k,n,ms=60000){
  if(++meter.count>n)throw Object.assign(Error('操作过于频繁，请稍后再试'),{status:429,retryAfter:Math.max(1,Math.ceil((meter.until-now())/1000))})
 }
 const localInvite=req=>invitation(req,server)
-const club=createClub({db,sql,send,watcher,roster,unregister,audience,viewers,checkEntry,touchAudience,roomPassword,nick,seal,rate,localInvite,lineLabel,legacy:rooms,legacyBusy:occupied})
+function pendingRematch(id){
+ for(const r of rooms.values())if(r.status==='ended'&&r.again?.includes(sideOf(r,id)))return true
+ return false
+}
+const club=createClub({db,sql,send,pendingRematch,watcher,roster,unregister,audience,viewers,checkEntry,touchAudience,roomPassword,nick,seal,rate,localInvite,lineLabel,legacy:rooms,legacyBusy:occupied})
 async function rpc(a,id,ip,req,res){
  const op=a.op,code=String(a.code||'')
  if(typeof op==='string'&&op.startsWith('club.'))return club.handle(a,id,ip,req,res)
@@ -341,6 +358,7 @@ async function rpc(a,id,ip,req,res){
  if(op==='who'){
   const r=occupied(id)||club.occupied(id)
   const result={active:r?.code||'',kind:r?(r.cfg.kind||'xiangqi'):'',inviteOrigin:localInvite(req)}
+  if(!r&&pendingRematch(id))result.pendingRematch=true
   // A resume lookup can only return the caller's current active seat. Never
   // claim a vacant seat or convert a spectator into a player via a stale link.
   if(sameCreation(r,id,creationId(a.creation))||r&&a.resume===r.code)
@@ -420,9 +438,10 @@ async function rpc(a,id,ip,req,res){
   }
  }
  if(!access(r,id))invalid('你还没有入座',403)
- // Old clients omit these fields. A delayed confirmation must never act on a new match or seat.
- if(op==='leave'&&((a.game!=null&&a.game!==r.game)||(a.me!=null&&a.me!==access(r,id))||
-   (a.host!=null&&a.host!==(id===r.owner))))invalid('对局或座位已变化，请重新确认',409)
+ if(op==='leave'){
+  const me=access(r,id)
+  if(!sameAdmission(r,a,me,admission(r,me,id),id))invalid('对局或座位已变化，请重新确认',409)
+ }
  if(op==='kickWatch'&&id===r.owner){
   const v=viewers(r).find(v=>v.key===a.key)
   if(!v)invalid('这位棋友已离开')

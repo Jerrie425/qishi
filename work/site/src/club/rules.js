@@ -1,4 +1,4 @@
-import {isDice,colors,dye,diceSide,diceStart,playDice,retireDice,diceAction} from './dice.js'
+import {isDice,colors,dye,diceSide,diceStart,playDice,retireDice,diceAction,canRetract} from './dice.js'
 import {armyStart,playArmy,retireArmy,forces,uniforms} from './army.js'
 import {playGrid,handicap,area,cluster} from './grid.js'
 import {westStart,playWest,chessKey,westState,matePotential} from './west.js'
@@ -146,6 +146,24 @@ export function rotate(cfg){
 }
 export const actionOf=m=>m.op&&m.op!=='pass'&&m.op!=='retire'?diceAction(m):m.op==='pass'?{op:'pass'}:{to:m.to,...(m.from==null?{}:{from:m.from}),...(m.path?{path:m.path}:{}),...(m.promo?{promo:m.promo}:{})}
 export const shorthand=m=>m.op&&m.op!=='pass'?JSON.stringify(diceAction(m)):m.op==='pass'?'pass':[m.from??'',m.to,m.promo||''].join(':')
+// Once a player is out, their seat is free to join another table. Rewind
+// must never cross that boundary, including captures and immobilization.
+export function undoCount(moves,p,kind){
+ const start=moves.findLastIndex(m=>m.p===p)
+ if(start<0||isDice(kind)&&!canRetract(moves,p))return 0
+ for(let i=start;i<moves.length;i++){
+  if(moves[i].op==='retire'||moves[i].eliminated?.length)return 0
+ }
+ return moves.length-start
+}
+// A recorded ending may have no line or list of winners (withdrawal,
+// agreed draw, timeout, or the move limit). It still terminates the line.
+export function finalPosition(g,ply){
+ if(ply!==g.moves.length||!g.result)return false
+ const k=g.cfg.kind,r=g.result
+ return k==='army'||k==='star'||isDice(k)||!!(r.lines||r.details||r.winners)||
+  ['逼和','子力不足','五次重复','75 回合规则','满盘和棋'].includes(r.reason)
+}
 export const protectedSeat=(s,i)=>s.out?.includes(i)===true
 export function summary(d){
  if(d.kind==='flight')return d.count+' 人 · '+(d.launch===6?'6':d.launch+'–6')+' 点起飞'

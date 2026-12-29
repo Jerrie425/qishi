@@ -48,8 +48,8 @@ export function lobbyLookup(load,paint,failed){
   if(data){
    if(data.active)clearSeatCheck(stamp)
    paint(data)
-   if(data.active){
-    timer=setTimeout(()=>{if(current()&&!document.hidden)refresh(container)},15000)
+   if(data.active||data.pendingRematch){
+    timer=setTimeout(()=>{if(current()&&!document.hidden)refresh(container)},data.pendingRematch?3000:15000)
     return data
    }
    if(!stamp)return data
@@ -120,3 +120,30 @@ export async function createRoom({api,params,kind,form,button,refresh,toLobby}){
   }else if(!returnedToLobby&&samePlayer())refresh()
  }
 }
+
+// The draft is based on the room seen when the editor was opened. Polling
+// can advance the live room, but must never silently rebase that draft.
+export async function saveRoomEdit(api,base,form,params,current){
+ if(!form?.isConnected||form.inert)return
+ const {code,game,rev}=base
+ const active=()=>form.isConnected&&current()?.game===game&&current().code===code
+ if(!active())return
+ form.inert=true
+ try{
+  if(current().rev===rev){
+   try{
+    const {room}=await api('config',{...params,code,game,rev})
+    if(!active()||room.game!==game)return
+    if(current().rev<=room.rev)return {room}
+   }catch(e){
+    if(!active())return
+    if(e.status!==409)throw e
+   }
+  }
+  // A different tab may have saved before the local poll delivered it.
+  const latest=current().rev===rev?(await api('sync',{code},null,6000)).room:current()
+  if(!active()||latest.game!==game)return
+  return {room:current().rev>latest.rev?current():latest,conflict:true}
+ }finally{if(form.isConnected)form.inert=false}
+}
+export const settingsChanged='房间已更新，本次修改未保存。请重新打开设置确认。'

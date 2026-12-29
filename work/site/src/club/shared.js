@@ -1,3 +1,4 @@
+import {cancelReview} from '../history.js'
 import {analysisError} from '../analysis-progress.js'
 import {teamName} from './army.js'
 import {icons} from '../icons.js'
@@ -107,6 +108,7 @@ export async function api(op,args={},signal,timeout){
    body:JSON.stringify({op:op.startsWith('pair')||op==='who'?op:'club.'+op,...args}),cache:'no-store',priority:'high',signal:c.signal})
   const v=await res.json()
   if(!res.ok)throw analysisError(v,res)
+  if(signal?.aborted)return v
   if(!wait&&op!=='analysis'&&Date.now()-t<5000)ui.clock=v.now-(t+Date.now())/2
   if(typeof v.inviteOrigin==='string'&&v.now>=(ui.originAt||0)){
    ui.originAt=v.now
@@ -126,6 +128,7 @@ export function title(page){
 export function resetSelection(){ui.selected=-1;ui.route=[];ui.preview=-1;ui.promotion=null}
 export const verdict=(r)=>r.result.winner<0?'和棋':(r.cfg.kind==='army'?teamName(r):side(r.cfg,r.result.winner))+'胜'
 export function setPage(value){
+ cancelReview()
  ui.page=value;document.body.dataset.page=value;document.body.dataset.fx=prefs.fx;ui.drawer=''
  $('#stage').className=value
  resetSelection()

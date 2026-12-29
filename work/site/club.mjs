@@ -1,18 +1,18 @@
-import {isDice,retireDice,playDice,canRetract} from './src/club/dice.js'
+import {isDice,retireDice,playDice} from './src/club/dice.js'
 import {layoutFor,maskArmy,armyStart,retireArmy,validateLayout} from './src/club/army.js'
 import {creationId,sameCreation} from './creation.mjs'
 import {openArchives} from './archives.mjs'
 import {randomUUID,randomInt,createHash} from 'node:crypto'
-import {validate,initial,play,key,rebuild,markDead,scored,timeout,rotate,protectedSeat,actionOf,names} from './src/club/rules.js'
+import {validate,initial,play,key,rebuild,markDead,scored,timeout,rotate,protectedSeat,actionOf,names,undoCount,finalPosition} from './src/club/rules.js'
 import {retire} from './src/club/star.js'
-import {previous,remember,canWait,packet} from './room-updates.mjs'
+import {previous,remember,canWait,packet,sameAdmission} from './room-updates.mjs'
 import {batchAnalysis} from './analysis-batch.mjs'
 import {inspectPosition,clubEngine} from './club-engine.mjs'
 const now=()=>Date.now(),boot=now(),grace=120000
 const requireOk=(ok,msg='请求不正确',status=400)=>{if(!ok)throw Object.assign(Error(msg),{status})}
 const validIndex=(v,n)=>Number.isInteger(v)&&v>=0&&v<n
 const place=(r,id)=>r.players.findIndex(s=>s?.id===id)
-const seat=(a,id,ctx)=>({id,name:ctx.nick(a.name),icon:ctx.seal(a.icon),ready:false})
+const seat=(a,id,ctx)=>({id,key:randomUUID(),name:ctx.nick(a.name),icon:ctx.seal(a.icon),ready:false})
 const activeSeats=r=>r.players.map((_,p)=>p).filter(p=>!protectedSeat(r.s,p))
 const roomState=cfg=>({cfg,s:initial(cfg),game:randomUUID(),status:'waiting',moves:[],result:null,offer:null,reply:null,again:[],dead:[],confirmed:[],left:null,since:null,ended:null,started:null})
 const clockStart=r=>r.cfg.clocks.map(t=>t.total*1000||null)
@@ -41,6 +41,15 @@ export function createClub(ctx){
  CREATE TABLE IF NOT EXISTS club_cache(hash TEXT PRIMARY KEY,value TEXT NOT NULL);`)
  const archive=openArchives(db,sql)
  const rooms=new Map(sql('SELECT * FROM club_rooms').all().map(row=>[row.code,JSON.parse(row.body)]))
+ // A pre-upgrade room can still contain a vote that would restore a
+ // player who has already left. Invalidate it before clients reconnect.
+ for(const r of rooms.values()){
+  const o=r.offer
+  if(o?.kind==='undo'&&(!o.count||o.count!==undoCount(r.moves,o.from,r.cfg.kind))){
+   r.offer=null;r.rev++
+   sql('UPDATE club_rooms SET body=? WHERE code=?').run(JSON.stringify(r),r.code)
+  }
+ }
  const online=new Map(),events=new Map(),cacheInFlight=new Map()
  const touch=(r,id)=>{if(place(r,id)>=0)online.set(r.code+id,now());else {const v=watcher(r,id);if(v)v.at=now()}}
  const connection=(r,u)=>{
@@ -55,10 +64,11 @@ export function createClub(ctx){
   const {code,game,cfg,status,moves,ended,started,s,result,dead,players,left}=r
   return {code,game,cfg,status,moves,ended,started,s,result,dead,players:players.map(publicUser),left}
  }
+ const admission=(r,p,id)=>p<0?watcher(r,id)?.key:r.players[p]?.key||r.game
  function view(r,id){
-  const {rev,since,offer,reply,again,confirmed}=r
+  const {rev,since,offer,reply,again,confirmed}=r,me=place(r,id)
   return {...record(r),...sanitize(r,id),rev,since,offer,reply,again,confirmed,locked:!!r.lock,host:r.owner===id,ownerSeat:place(r,r.owner),
-   players:r.players.map(u=>u?{...publicUser(u),ready:u.ready,...connection(r,u)}:null),me:place(r,id),...roster(r,id)}
+   players:r.players.map(u=>u?{...publicUser(u),ready:u.ready,...connection(r,u)}:null),me,seatKey:admission(r,me,id),...roster(r,id)}
  }
  function persist(r,base){
   r.rev++;r.updated=now()
@@ -123,7 +133,9 @@ export function createClub(ctx){
  const busy=(id,except)=>occupied(id,except)||legacyBusy(id)
  function home(id){
   const current=busy(id)
-  return {active:current?.code||'',kind:current?(current.cfg.kind||'xiangqi'):'',stats:archive.stats(id)}
+  const data={active:current?.code||'',kind:current?(current.cfg.kind||'xiangqi'):'',stats:archive.stats(id)}
+  if(!current&&ctx.pendingRematch(id))data.pendingRematch=true
+  return data
  }
  function create(id,a){
   const key=creationId(a.creation),existing=occupied(id)
@@ -228,21 +240,23 @@ export function createClub(ctx){
    elapsed(r,t);end(r,{winner:-1,reason})
   }else if(['undo','draw'].includes(op)){
    requireOk(!r.offer,'还有待处理的请求')
-   const j=r.moves.findLastIndex(m=>m.p===p)
-   if(op==='undo'&&isDice(r.s.kind))requireOk(canRetract(r.moves,p),'掷骰、抽卡和离场不可撤回')
-   if(op==='undo')requireOk(j>=0&&!r.moves.slice(j).some(m=>m.op==='retire'),'还没有可以撤回的着法')
-   r.offer={kind:op,from:p,yes:[p],count:op==='undo'?r.moves.length-j:0}
+   const count=op==='undo'?undoCount(r.moves,p,r.s.kind):0
+   if(op==='undo')requireOk(count>0,isDice(r.s.kind)?'掷骰、抽卡和离场不可撤回':
+    r.s.kind==='army'&&r.s.out.length?'不能撤回导致棋友出局的着法':'还没有可以撤回的着法')
+   r.offer={kind:op,from:p,yes:[p],count}
   }else if(op==='reply'&&r.offer){
    const o=r.offer
    if(a.accept===true){
     requireOk(!o.yes.includes(p),'已经表态')
-    o.yes.push(p)
-    if(o.yes.length<activeSeats(r).length)return
+    if(o.kind==='undo')requireOk(o.count>0&&o.count===undoCount(r.moves,o.from,r.s.kind),'悔棋范围已变化',409)
+    if(o.yes.length+1<activeSeats(r).length){o.yes.push(p);return}
     if(o.kind==='draw'){elapsed(r,t);end(r,{winner:-1,reason:'协商和棋'})}
     else{
-     r.moves.splice(-o.count);r.keys.length=r.moves.length+1
-     r.left=[...(r.moves.at(-1)?.left||clockStart(r))]
-     r.s=rebuild(r.cfg,r.moves).at(-1);r.since=t
+     const moves=r.moves.slice(0,-o.count),s=rebuild(r.cfg,moves).at(-1)
+     requireOk(!r.s.out?.some(i=>!protectedSeat(s,i)),'不能通过悔棋恢复已出局棋位',409)
+     r.moves=moves;r.keys.length=moves.length+1
+     r.left=[...(moves.at(-1)?.left||clockStart(r))]
+     r.s=s;r.since=t
     }
    }
    r.offer=null;r.reply={at:t,by:p,kind:o.kind,accept:a.accept===true,cancel:p===o.from}
@@ -251,8 +265,7 @@ export function createClub(ctx){
  function action(r,id,a,op){
   const p=place(r,id)
   if(op==='leave'){
-   requireOk((a.game==null||a.game===r.game)&&(a.me==null||a.me===p)&&
-    (a.host==null||a.host===(r.owner===id)),'对局或座位已变化，请重新确认',409)
+   requireOk(sameAdmission(r,a,p,admission(r,p,id),id),'对局或座位已变化，请重新确认',409)
    if(p<0){unregister(r,id);wake(r);return {left:true}}
    requireOk(r.status!=='playing'||protectedSeat(r.s,p),'请先结束当前对局')
    if(r.status==='waiting'){
@@ -265,7 +278,7 @@ export function createClub(ctx){
    return {left:true}
   }
   requireOk(p>=0,'观战席不能操作对局',403)
-  requireOk(r.rev===a.rev,'棋局已更新，请同步后重试',409)
+  requireOk(r.rev===a.rev&&(a.game==null||r.game===a.game),'棋局已更新，请同步后重试',409)
   const base=previous(r,op)
   if(op==='kickWatch'&&id===r.owner){
    const v=viewers(r).find(v=>v.key===a.key)
@@ -376,7 +389,7 @@ export function createClub(ctx){
    else sql('UPDATE club_lines SET label=? WHERE owner=? AND game=? AND ply=? AND branch=?').run(ctx.lineLabel(a.label,v.label),id,game,i,v.id)
    return {branches:variations(id,game,i)}
   }
-  const history=replay(g),isFinal=ply=>ply===g.moves.length&&(isDice(g.cfg.kind)||g.result.lines||g.result.details||g.result.winners||['逼和','子力不足','五次重复','75 回合规则','满盘和棋'].includes(g.result.reason))
+  const history=replay(g),isFinal=ply=>finalPosition(g,ply)
   if(op==='saveLine'){
    requireOk(Array.isArray(a.line)&&a.line.length>0&&a.line.length<=120&&!isFinal(i),'请从可行棋的局面保存 1 至 120 手')
    const m=[]
@@ -390,7 +403,7 @@ export function createClub(ctx){
   const deep=a.mode==='deep',dice=isDice(g.cfg.kind)
   const entry=(ply,variation)=>{
    const h=history.slice(0,ply+1),moves=g.moves.slice(0,ply)
-   const final=variation?variationMoves(h,moves,variation):isFinal(ply)?g.result:null
+   const final=isFinal(ply)?g.result:variation?variationMoves(h,moves,variation):null
    if(final||h.at(-1).scoring)return {ply,value:{source:'终局',metric:'result',result:final||{winner:-1,reason:'等待数子'},pv:[]}}
    return {ply,h,moves,key:dice?null:cacheKey(deep,h,moves)}
   }

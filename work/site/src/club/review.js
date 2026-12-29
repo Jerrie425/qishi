@@ -1,7 +1,8 @@
 import {$,$$,ui,btn,tool,val,icon,esc,api,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,date,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
+import {loadReview,cancelReview} from '../history.js'
 import {blocked,runAnalysis,withProgress} from '../analysis-progress.js'
 import {apply} from './themes.js'
-import {side,summary,rebuild,actionOf,shorthand} from './rules.js'
+import {side,summary,rebuild,actionOf,shorthand,finalPosition} from './rules.js'
 import {coord,area} from './grid.js'
 import {labelStar} from './star.js'
 import {teamName,maskArmy,ranks} from './army.js'
@@ -21,17 +22,20 @@ function stopAuto(v=ui.review){
  clearInterval(v.timer);v.timer=null
 }
 export function quitReview(){
+ cancelReview()
  const v=ui.review
  if(!v)return
  stopAuto(v);v.ctrl?.abort();ui.review=null
 }
 export async function review(game,kind){
  if(kind==='xiangqi'){location.assign('/xiangqi?review='+encodeURIComponent(game));return}
- const a=await api('review',{game})
+ const a=await loadReview(api,game)
+ if(!a)return
  const g=a.game,k=g.cfg.kind
  close();clearEnd();closeSand();stopRoom();ui.r=null;quitReview()
  setPage('review');apply(k);atmosphere()
  ui.review={game:g,engine:a.engine,notice:'',states:rebuild(g.cfg,g.moves),branches:a.branches,branchEval:{},i:0,timer:null,data:{quick:{},deep:{}},analyzing:false,progress:0,tab:'score',dark:false}
+ if(k==='army'||k==='star')ui.review.data.quick[g.moves.length]={source:'终局',metric:'result',result:g.result,pv:[]}
  ui.flip=k==='chess'&&g.me===1
  title(names[k]+'复盘');saveURL('review='+encodeURIComponent(game));header()
  showReview()
@@ -72,7 +76,7 @@ function navigation(v){
  ${btn('sand','沙盘','compact','sand',disabled(isFinal(v)))} </div>`
 }
 import {isDice} from './dice.js'
-const isFinal=v=>v.states[v.i].scoring||v.i===v.states.length-1&&(isDice(v.game.cfg.kind)||v.game.result.lines||v.game.result.winners||['逼和','五次重复','75 回合规则','满盘和棋','子力不足'].includes(v.game.result.reason))
+const isFinal=v=>v.states[v.i].scoring||finalPosition(v.game,v.i)
 function renderBoard(){
  const v=ui.review,g=v.game,s=v.states[v.i],final=v.i===g.moves.length
  const state=v.dark?maskArmy(s,g.me):s
@@ -247,7 +251,7 @@ function branchList(v){
  return `<div class="branchContent"><p class="analysisWait" role="status">${esc(v.notice)}</p>${btn('sand','推演新分支','primary wide','sand',disabled(isFinal(v)))}
  ${list.map(b=>`<article class="variation">
  <div><b>${esc(b.label)}</b>${tool('rename','edit','重命名',val(b.id))}${tool('remove','trash','删除',val(b.id))}</div><small>从第 ${v.i} 手推演 · ${b.line.length} 手</small>
- <div class="actions">${btn('loadLine','打开','compact','sand',val(b.id))}${blocked(v.engine)?'':btn('lineEval','分析末局','compact','bars',val(b.id)+disabled(v.analyzing))}</div>
+ <div class="actions">${btn('loadLine','打开','compact','sand',val(b.id)+disabled(isFinal(v)))}${blocked(v.engine)?'':btn('lineEval','分析末局','compact','bars',val(b.id)+disabled(v.analyzing||isFinal(v)))}</div>
  ${details(v.branchEval[b.id],v,b.id)}</article>`).join('')||'<small>推演后保存，分支只有你可见。</small>'}
  ${other.length?`<div class="critical"><b>其他分支</b>${other.map(i=>btn('jump','第 '+i+' 手 · '+v.branches[i].length+' 条','flat compact','route',val(i))).join('')}</div>`:''}</div>`
 }

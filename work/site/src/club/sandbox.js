@@ -1,7 +1,7 @@
 import {travelControls} from './travel-controls.js'
 import {isDice} from './dice.js'
 import {$,ui,api,esc,btn,tool,val,dialog,close,toast,resetSelection,icon,disabled,active,sound,verdict,now,duration} from './shared.js'
-import {play,key,rebuild,actionOf,side} from './rules.js'
+import {play,key,rebuild,actionOf,side,finalPosition} from './rules.js'
 import {hidden,flag,isHQ,mine,ranks,coordArmy} from './army.js'
 import {board,keepView} from './board.js'
 import {routeTools,roomBoard,scoring} from './room.js'
@@ -22,7 +22,7 @@ export function openSand(line=[],name=''){
  if(!r)return
  const i=v?.i??r.moves.length
  const src=v?v.states[i]:r.s
- if(src.scoring||v&&v.i===r.moves.length&&(isDice(src.kind)||r.result.lines||r.result.winners||['逼和','五次重复','75 回合规则','满盘和棋','子力不足'].includes(r.result.reason)))throw Error('已进入终局，请回到前一步推演')
+ if(src.scoring||finalPosition(r,i))throw Error('已进入终局，请回到前一步推演')
  const mystery=src.ranks?.flatMap((t,j)=>t===hidden?[j]:[])||[]
  const origin=structuredClone(src)
  for(const j of mystery)origin.ranks[j]=isHQ(j)?flag:4

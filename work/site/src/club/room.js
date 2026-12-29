@@ -1,18 +1,19 @@
 import {travelControls,turnLine} from './travel-controls.js'
-import {isDice,canRetract} from './dice.js'
+import {isDice} from './dice.js'
 import {landed} from './flight.js'
 import QRCode from 'qrcode'
 import {cursor,updated} from '../room-updates.js'
 import {shareBase} from '../invite.js'
-import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
+import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,active,disabled,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
 import {apply} from './themes.js'
-import {side,summary,protectedSeat,didWin} from './rules.js'
+import {side,summary,protectedSeat,didWin,undoCount} from './rules.js'
 import {area} from './grid.js'
 import {arrive} from './star.js'
 import {layoutFor,validateLayout,preset,forces,field,ranks,coordArmy} from './army.js'
 import {board} from './board.js'
 import {header,joinDialog,refreshHall} from './lobby.js'
-import {joinRoom} from '../room-join.js'
+import {cancelReview} from '../history.js'
+import {joinRoom,showRoomURL,seatOf} from '../room-join.js'
 import {moveFx,finale,clearEnd,atmosphere} from './motion.js'
 const actionKey=(r)=>r.game+':'+r.rev
 const canSeat=r=>r.me>=0&&!protectedSeat(r.s,r.me)
@@ -170,7 +171,7 @@ function commands(r){
  return `<div class="commands playCmd">
   ${open?shortcut(r):''}
   ${!r.s.scoring?btn('sand','沙盘','compact','sand'):''}
-  ${open?btn('undo','悔棋','compact','undo',disabled((isDice(r.s.kind)?!canRetract(r.moves,p):!r.moves.some(m=>m.p===p))||r.offer))+btn('draw','求和','compact','equal',disabled(!!r.offer))+btn('resign','认输','compact','flag'):btn('leave','退出','compact','exit')}
+  ${open?btn('undo','悔棋','compact','undo',disabled(!undoCount(r.moves,p,r.s.kind)||r.offer))+btn('draw','求和','compact','equal',disabled(!!r.offer))+btn('resign','认输','compact','flag'):btn('leave','退出','compact','exit')}
  </div>`
 }
 export function logRows(r,lastLimit=60){
@@ -233,7 +234,7 @@ export function drawRoom(){
 }
 function ingest(r,initial=false){
  const before=ui.r,old=before?.game===r.game
- if(!initial&&before&&(r.code!==before.code||r.rev<=before.rev))return
+ if(!initial&&before&&(r.code!==before.code||r.rev<before.rev||r.rev===before.rev&&r.seatKey===before.seatKey))return
  const changed=!old||before.moves.length!==r.moves.length
  const newMove=old&&r.moves.length===before.moves.length+1&&before.status==='playing'
  const ended=old&&r.status==='ended'&&before.status!=='ended'
@@ -248,7 +249,7 @@ function ingest(r,initial=false){
  if(initial||ui.page!=='room'||!old){
   close();clearEnd();ui.edit=false;setPage('room');apply(r.cfg.kind);atmosphere()
   title(names[r.cfg.kind]+' · '+r.code)
-  saveURL('room='+r.code+(r.me<0?'&watch=1':''))
+  showRoomURL(r)
   header()
  }
  if(changed&&!ui.sand&&ui.modal==='travel')close()
@@ -283,7 +284,7 @@ async function reconnect(id,fast=false){
     if(!next){fast=true;continue}
     if(next!==ui.r)ingest(next)
    }else if(a.room){
-    if(ui.r.rev!==a.room.rev)ingest(a.room)
+    if(ui.r.rev!==a.room.rev||ui.r.seatKey!==a.room.seatKey)ingest(a.room)
     else syncRoster(a.room.players,a.room)
    }else if(a.presence)syncRoster(a.presence,a)
    fails=0;network(false);fast=false
@@ -326,7 +327,7 @@ function clearDeparture(){
 }
 function sameSeat(x){
  const r=ui.r
- return x===departure&&x.session===session&&r?.code===x.code&&r.game===x.game&&r.me===x.me&&r.host===x.host&&
+ return x===departure&&x.session===session&&r?.code===x.code&&r.game===x.game&&r.me===x.me&&r.host===x.host&&r.seatKey===x.seatKey&&
   (r.me===-1||r.status==='waiting')
 }
 function cancelDeparture(){
@@ -350,7 +351,7 @@ async function leaveWaiting(x){
  if(text)text.textContent=busy
  x.timer=setTimeout(()=>{if(sameSeat(x)&&text)text.textContent='正在核实房间状态…'},3000)
  try{
-  const answer=await api('leave',{code,game,me,host,rev:ui.r.rev})
+  const answer=await api('leave',seatOf(x))
   if(!sameSeat(x))return
   if(answer.left)return callbacks.left?.()
  }catch{
@@ -370,20 +371,21 @@ async function leaveWaiting(x){
  if(!sameSeat(x))return
  clearDeparture()
  confirmIt(title,known?'你仍在房间内，可以重试。':'暂时无法确认是否退出。房号已保留，请联网后重试。',
-  ()=>{if(session===x.session&&ui.r?.game===game&&ui.r.me===me)return change('leave')},'重试')
+  ()=>{if(session===x.session&&ui.r?.game===game&&ui.r.me===me&&ui.r.seatKey===x.seatKey)return change('leave')},'重试')
 }
 export async function change(op,args={}){
  const r=ui.r
  if(!r||departure)return
+ if(op==='again'||op==='leave')cancelReview()
  if(op==='leave'&&(r.status==='waiting'||r.me===-1)){
-  departure={session,code:r.code,game:r.game,me:r.me,host:r.host}
+  departure={session,...seatOf(r)}
   return leaveWaiting(departure)
  }
  if(ui.pending)return
  ui.pending=true
  const id=session
  try{
-  const a=await api(op,{code:r.code,rev:r.rev,...cursor(r),...args})
+  const a=await api(op,{code:r.code,rev:r.rev,...cursor(r),...(op==='leave'?seatOf(r):{}),...args})
   if(id!==session)return
   if(a.left){callbacks.left?.();return}
   if(a.delta){
@@ -457,7 +459,13 @@ export function roomAction(a,v){
   case 'share':return navigator.share({title:names[r.cfg.kind]+' · 好友房',url:v}).catch(e=>{if(e.name!=='AbortError')throw e})
   case 'guests':return guests()
   case 'kickWatch':return change('kickWatch',{key:v})
-  case 'kick':return confirmIt('移出棋友','将 '+esc(r.players[+v]?.name)+' 移出，且不能再次加入该房间。',()=>change('kick',{seat:+v}),'移出',true)
+  case 'kick':{
+   const {rev,game}=r,seat=+v
+   return confirmIt('移出棋友','将 '+esc(r.players[seat]?.name)+' 移出，且不能再次加入该房间。',()=>{
+    if(ui.r?.game!==game||ui.r.rev!==rev)return toast('棋位已变化，请重新确认要移出的棋友。')
+    return change('kick',{seat,game,rev})
+   },'移出',true)
+  }
   case 'takeSeat':return enter(r.code,false,'',v!=null?+v:undefined)
   case 'sit':return change('sit',{seat:+v})
   case 'ready':case 'undo':case 'draw':case 'again':case 'claim':return change(a)

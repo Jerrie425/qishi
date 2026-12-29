@@ -1,6 +1,8 @@
+import {cancelReview} from '../history.js'
 import {travelAction} from './travel-controls.js'
 import {$,$$,ui,btn,tool,val,esc,db,api,me,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs,save,silence,mute,copy,generate,games,getName,myIcon} from './shared.js'
 import {apply,themeName,themeList} from './themes.js'
+import {restoringRoom} from '../room-join.js'
 import {pendingSeat} from '../room-creation.js'
 import {header,hall,fetchHome,refreshHall,showActive,withName,profile,nameDialog,submitName,issue,redeem,enterCode,joinDialog,settings,guide,historyPage,showRecords} from './lobby.js'
 import {board,focusCell,destinations} from './board.js'
@@ -337,6 +339,7 @@ document.addEventListener('keydown',e=>{
 window.addEventListener('storage',e=>{if(e.key==='chess_token'&&e.newValue!==e.oldValue)location.reload()})
 window.addEventListener('online',()=>{resync();refreshHall()})
 window.addEventListener('offline',resync)
+window.addEventListener('pagehide',cancelReview)
 window.addEventListener('pageshow',e=>{if(e.persisted){resync();if(ui.page==='hall')fetchHome().catch(fail)}})
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){clearEnd(true);return}
@@ -355,6 +358,16 @@ async function boot(){
  }
  if(!code&&game&&pendingSeat())return toHall()
  if(game&&games.includes(game)&&game!=='xiangqi'&&getName()){configure(game);atmosphere();return}
+ if(code&&getName()&&restoringRoom(code)){
+  const n=++ui.joining
+  try{
+   const {room}=await api('sync',{code},null,6000)
+   if(n===ui.joining)enterRoom(room)
+  }catch(e){
+   if(n===ui.joining)toHall([403,404].includes(e.status)?'房间已关闭或你已离开。':'暂时无法确认棋位，联网后可从大厅返回。')
+  }
+  return
+ }
  if(code||game&&games.includes(game)){
   // Go directly to the invitation. Do not fetch six posters or historical
   // records before a guest has even taken their seat.

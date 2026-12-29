@@ -51,3 +51,13 @@ export function packet(r,id,a,view){
  }
  return {delta}
 }
+
+// A room and seat number can be reused by the same person. Compare the
+// particular admission that was visible when Leave was requested. Clients
+// without a key must still match the revision. The owner retains the
+// same seat assignment through guest departures and cannot leave/rejoin.
+export function sameAdmission(r,a,me,key,id){
+ return (a.game==null||a.game===r.game)&&(a.me==null||a.me===me)&&
+  (a.host==null||a.host===(r.owner===id))&&
+  (a.seatKey!=null?a.seatKey===key:r.owner===id||a.rev===r.rev)
+}

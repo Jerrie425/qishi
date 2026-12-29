@@ -4,7 +4,7 @@ import {apply,themeName} from './themes.js'
 import {defaults,validate,initial,side,summary,clockDefaults} from './rules.js'
 import {board} from './board.js'
 import {header,refreshHall} from './lobby.js'
-import {createRoom} from '../room-creation.js'
+import {createRoom,saveRoomEdit,settingsChanged} from '../room-creation.js'
 import {man,westStart,alg} from './west.js'
 const valid=(s,d)=>{try{return {...defaults(s),...validate(d)}}catch{return defaults(s)}}
 const start=westStart()
@@ -83,7 +83,7 @@ export function configure(k,editing=false){
  const c=ui.draft=d?.kind===k?valid(k,d):defaults(k)
  while(c.clocks.length<6)c.clocks.push({...clockDefaults(k)})
  while(c.adv.length<6)c.adv.push(0)
- ui.ruleStep='base';ui.edit=editing;ui.keepPassword=ui.locked=editing&&ui.r.locked;ui.pass=''
+ ui.ruleStep='base';ui.edit=editing?ui.r:null;ui.keepPassword=ui.locked=editing&&ui.r.locked;ui.pass=''
  setPage('config');apply(k);title(names[k]+' · '+(editing?'房间设置':'创建房间'))
  if(!editing)saveURL('game='+k)
  header()
@@ -157,9 +157,10 @@ export async function make(toLobby){
  const form=$('.configPanel'),params={...me(),cfg,password}
  let room
  if(ui.edit){
-  const {code,game,rev}=ui.r
-  room=(await api('config',{...params,code,rev})).room
-  if(ui.r?.code!==code||ui.r.game!==game||ui.r.rev>room.rev)return
+  const result=await saveRoomEdit(api,ui.edit,form,params,()=>ui.r)
+  if(!result)return
+  if(result.conflict){ui.pass='';toast(settingsChanged,4500);return result.room}
+  room=result.room
  }else{
   room=await createRoom({api,kind:cfg.kind,params,form,button:$('[data-a=make]'),refresh:refreshHall,toLobby})
  }

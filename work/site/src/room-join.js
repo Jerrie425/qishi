@@ -58,3 +58,16 @@ export async function joinRoom({api,params,op='join',form,current,prepare,refres
   if(started&&!uncertain&&!valid()&&samePlayer())refresh()
  }
 }
+
+// A shared invitation and an existing board use the same address. Reloading
+// the board must only read a seat, even when Leave lost its response.
+export function showRoomURL(r){
+ const watch=r.me==='watch'||r.me===-1
+ history.replaceState({roomPage:r.code},'','?room='+r.code+(watch?'&watch=1':''))
+}
+export function restoringRoom(code){
+ return history.state?.roomPage===code||performance.getEntriesByType('navigation')[0]?.type==='reload'
+}
+export function seatOf({code,game,me,host,seatKey,rev}){
+ return {code,game,me,host,seatKey,rev}
+}

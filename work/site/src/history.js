@@ -18,6 +18,7 @@ export function pager({page,pages,total},classic=false){
 export function recordsLoader(api,paint){
  let timer,request,page=1,anchor=null
  return function load({kind,q,date,outcome},target=1,delay=0){
+  cancelReview()
   const rows=document.querySelector('#historyRows')
   if(!rows)return
   clearTimeout(timer);request?.abort()
@@ -43,5 +44,26 @@ export function recordsLoader(api,paint){
   }
   if(delay)timer=setTimeout(execute,delay)
   else return execute()
+ }
+}
+
+// A review may start from a result, a history row or a deep link. Navigation
+// cancels it. Check ownership even if the transport cannot abort a late reply.
+let opening
+export function cancelReview(){
+ opening?.abort()
+ opening=null
+}
+export async function loadReview(api,game){
+ cancelReview()
+ const request=opening=new AbortController(),player=localStorage.getItem('chess_token')
+ const current=()=>opening===request&&localStorage.getItem('chess_token')===player
+ try{
+  const data=await api('review',{game},request.signal)
+  if(current())return data
+ }catch(e){
+  if(current())throw e
+ }finally{
+  if(opening===request)opening=null
  }
 }
