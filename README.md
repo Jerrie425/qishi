@@ -1,74 +1,116 @@
-# 棋室
+<p align="center">
+  <img src="docs/showcase/header.jpg" width="100%" alt="棋室 Qishi · 八款桌游，好友联机">
+</p>
+<p align="center">
+  <a href="https://github.com/Jerrie425/qishi/releases/tag/v4.1.3"><img src="docs/showcase/badges/release.svg" height="25" alt="Qishi v4.1.3"></a>
+  <a href="work/site/package.json"><img src="docs/showcase/badges/node.svg" height="25" alt="Node.js 24+"></a>
+  <a href="LICENSE"><img src="docs/showcase/badges/license.svg" height="25" alt="Code · GPL-3.0-or-later"></a>
+</p>
+<p align="center"><strong>一人开房，好友点链接就能入座。</strong></p>
+<p align="center"><a href="https://jerrie425.github.io/qishi/">项目主页</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.3/qishi-4.1.3-macos-arm64.zip">下载 Mac 版</a> · <a href="README.en.md">English</a> · <a href="docs/showcase/README.md">分享素材</a></p>
 
-八款桌游共用一个好友大厅。房主选好玩法、人数、用时和初始优势，发送房间链接或二维码，朋友用浏览器入座即可开局。支持手机和电脑。
+**棋室**支持手机和电脑同桌玩。房主自己运行服务，其他玩家只需浏览器。对局中可以打开私人沙盘，终局后再看引擎分析。
 
-[下载 Mac 运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.3/qishi-4.1.3-macos-arm64.zip) · [版本与校验文件](https://github.com/Jerrie425/qishi/releases/tag/v4.1.3) · [玩法说明](outputs/棋室-使用说明.md) · [引擎与授权](work/engine/来源与构建.md)
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/showcase/double-cannon.gif"><picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/double-cannon.png">
+        <img width="416" src="docs/showcase/double-cannon.gif" alt="红炮吃掉中卒，黑车平移后，红方炮八平五将死">
+      </picture></a><br>
+      <strong>象棋 · 重炮绝杀</strong>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/showcase/five-in-a-row.gif"><picture>
+        <source media="(prefers-reduced-motion: reduce)" srcset="docs/showcase/five-in-a-row.png">
+        <img width="416" src="docs/showcase/five-in-a-row.gif" alt="黑方做出活四，白方封一端，黑方在另一端连成五子">
+      </picture></a><br>
+      <strong>五子棋 · 五子连珠</strong>
+    </td>
+  </tr>
+</table>
 
-![棋室的八款游戏入口](docs/lobby.jpg)
+## 和朋友开一局
 
-| 游戏 | 玩法 | 赛后分析 |
-| --- | --- | --- |
-| 象棋 | 普通中国象棋，可让车、马、炮等 | Pikafish |
-| 五子棋 | 13、15、19 路，连五或正好五子 | Rapfi |
-| 围棋 | 9、13、19 路，贴目、让子、协商死子与数子 | KataGo |
-| 国际象棋 | 标准开局或让子，王车易位、吃过路兵、升变 | Stockfish |
-| 跳棋 | 2、3、4、6 人，相邻跳、等距跳、逐跳选路 | 入营及路线估算 |
-| 军棋 | 双人或四人，明棋和暗棋，四人对家组队 | 赛后战术估算 |
-| 飞行棋 | 2 至 4 人，起飞点数可选，同色跳格、飞跃、编队与撞机 | 各机队进度、可行动概率和反击风险 |
-| 大富翁 | 2 至 6 人，在云湾市环线购地、拍卖、交易、经营街区 | 净资产走势、租金风险和出价预算 |
+1. **启动棋室。** 房主在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本，解压[完整运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.3/qishi-4.1.3-macos-arm64.zip)，双击 `outputs/启动象棋.command`。其他平台可[从源码启动](#从源码启动)。
+2. **邀请好友。** 取个棋名，选游戏、人数和计时，按需设置密码与观战。发送邀请链接或二维码，也可以让好友在同一大厅输入六位房号。
+3. **准备开局。** 全员入座并点「准备」后开始。断线时用原浏览器回到大厅，就能找回仍在进行的对局。
 
-![飞行棋航线与大富翁云湾市环线](docs/travel.jpg)
+游戏需要房主的电脑保持运行。新解压的 Mac 版默认提供本机和局域网入口。异地好友需要能访问房主的服务器，局域网地址只能在相应网络内使用。要停止服务，双击 `outputs/关闭象棋.command`。
 
-飞行棋默认 6 点起飞。大富翁默认每人 1500，经营到最后一人，短局可改为 20 或 40 轮结算。两款都由房间统一掷骰。沙盘能指定点数，复盘保留实战点数与事件。
+## 八款桌游
 
-对局中可以悔棋、求和、断线回房，或在个人沙盘试走。沙盘会虚化实战画面，实战用时继续计算。结束后可以查历史记录，逐手回放、分析、保存变化和导出棋谱。实战无引擎提示。
+点图查看完整实战界面。每款游戏都有五套主题，棋盘与棋子会一起切换。音效和终局特效可调，没有人声。
 
-每种棋各有五套主题，棋盘与棋子随背景切换。音效和终局特效可调，只有非语言音效。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/xiangqi.jpg"><img width="700" src="docs/showcase/xiangqi.jpg" alt="象棋 · 2 人 · 自选让子与用时"></a><br>
+      <strong>象棋</strong><br>2 人 · 自选让子与用时
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/gobang.jpg"><img width="700" src="docs/showcase/gobang.jpg" alt="五子棋 · 2 人 · 连五或正好五子"></a><br>
+      <strong>五子棋</strong><br>2 人 · 连五或正好五子
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/go.jpg"><img width="700" src="docs/showcase/go.jpg" alt="围棋 · 2 人 · 9、13、19 路，协商死子"></a><br>
+      <strong>围棋</strong><br>2 人 · 9、13、19 路，协商死子
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/chess.jpg"><img width="700" src="docs/showcase/chess.jpg" alt="国际象棋 · 2 人 · 标准开局或让子"></a><br>
+      <strong>国际象棋</strong><br>2 人 · 标准开局或让子
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/star.jpg"><img width="700" src="docs/showcase/star.jpg" alt="跳棋 · 2、3、4 或 6 人 · 连跳时自选路径"></a><br>
+      <strong>跳棋</strong><br>2、3、4 或 6 人 · 连跳时自选路径
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/army.jpg"><img width="700" src="docs/showcase/army.jpg" alt="军棋 · 2 或 4 人 · 明棋、暗棋与对家组队"></a><br>
+      <strong>军棋</strong><br>2 或 4 人 · 明棋、暗棋与对家组队
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/flight.jpg"><img width="700" src="docs/showcase/flight.jpg" alt="飞行棋 · 2 至 4 人 · 同色跳格、编队和撞机"></a><br>
+      <strong>飞行棋</strong><br>2 至 4 人 · 同色跳格、编队和撞机
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/estate.jpg"><img width="700" src="docs/showcase/estate.jpg" alt="大富翁 · 2 至 6 人 · 购地、拍卖、交易与收租"></a><br>
+      <strong>大富翁</strong><br>2 至 6 人 · 购地、拍卖、交易与收租
+    </td>
+  </tr>
+</table>
 
-[查看原六款实战界面](docs/games.jpg)
+[查看八款游戏大厅](docs/lobby.jpg) · [棋具与主题细节](docs/pieces.jpg) · [完整玩法和房间设置](outputs/棋室-使用说明.md)
 
-![国际象棋与琉璃五子棋的五套棋具](docs/pieces.jpg)
+## 沙盘与复盘
 
-## 4.1.3 更新
+下面两张图来自上面的重炮对局。**沙盘只对自己可见，实战继续计时。** 对局结束后，可以按对手、日期、棋种、房号或胜负查找棋谱，逐手回放、分析、保存变化或导出。
 
-- 四人军棋的悔棋不能跨过棋手出局的一手。出局后仍能在其他房间下棋，原局之后的普通着法可以照常协商撤回。
-- 离开历史记录、切换棋谱或开始再战时，迟到的复盘回复不会打断新对局。
-- 编辑设置和确认移出棋友都以打开页面时的房间状态为准。若房间已变化，需要重新确认，旧设置不会恢复已关闭的观战。
-- 刷新棋盘只核实当前棋位。重新入座后，上一次的退出请求会失效，即便仍坐在原位。
-- 象棋认输和协议和棋按结束时刻记录双方余时。邀请再战后返回大厅会撤回尚未接受的邀请。对方已接受时，可从大厅回到新局。
-- 跳棋和军棋的最后一个局面显示终局结果。要看参考走法或推演分支，请先回到较早的局面。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/sandbox.jpg"><img width="700" src="docs/showcase/sandbox.jpg" alt="私人沙盘 · 第 12 手后试走两手，原局仍停在第 12 手。"></a><br>
+      <strong>私人沙盘</strong><br>第 12 手后试走两手，原局仍停在第 12 手。
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/showcase/review.jpg"><img width="700" src="docs/showcase/review.jpg" alt="赛后复盘 · 回到第 14 手，查看皮卡鱼给出的一步杀。"></a><br>
+      <strong>赛后复盘</strong><br>回到第 14 手，查看皮卡鱼给出的一步杀。
+    </td>
+  </tr>
+</table>
 
-## 4.1.2 更新
+象棋、五子棋、围棋和国际象棋分别使用 Pikafish、Rapfi、KataGo 与 Stockfish。跳棋和军棋提供路线或战术估算，飞行棋和大富翁可回看真实骰点、事件和局势变化。实战不提供引擎提示。
 
-- 点「创建房间」或选择棋种时，会核实大厅留存的棋位。若原房已解散或你已被移出，可以直接创建新房间。「返回」只恢复仍然有效的本人棋位。
-- 加入时关闭弹窗，旧回复不会再打开棋盘、切换棋种或覆盖新输入的房号。若服务器已分配棋位，大厅会出现原房间入口。
-- 加入成功但网络中断时，会读取当前棋位，避免重复提交。若暂时无法核实，联网后自动恢复，也可在大厅手动重试。
+[查看整局总结截图](docs/showcase/report.jpg) · [引擎与模型配置](work/engine/来源与构建.md)
 
-## 4.1.1 更新
+## 从源码启动
 
-- 开房响应丢失时，棋室会按本次请求核对房主身份并找回原房。断网时可在大厅重试核实，无需反复创建。
-- 开房过程中返回大厅，随后收到的成功消息只会恢复房间入口。已经打开的新页面和新设置会保留。
-- 在手机上滚动到开房设置底部时，顶部仍可返回。
-- 观战与自己的对局分开记录。退出观战或观战房关闭后，可从大厅回到自己仍在等待或进行中的房间。
-
-## 4.1.0 更新
-
-- 开局前点一次确认即可解散或离房。遇到网络中断会核实座位，若恰好已经开局，则保留对局。没有可分享的地址时，仍能创建和关闭房间。
-- 历史记录按每页 30 局读取，支持按房间号、棋种、日期、对手和结果筛选全部记录。大厅只读取当前房间和战绩摘要。
-- 长局分析先读已完成的结果，再计算其余局面。遇到限流自动接续。复盘会显示引擎状态，缺少引擎时仍可回放、试走和导出。
-- 连续落子只发送本次变化，断线重连、错过版本、悔棋和再战会恢复完整棋局。军棋按每位棋手或观战者能看到的内容分别同步。
-
-## 运行
-
-### 使用 Mac 运行包
-
-在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本。将 [完整包](https://github.com/Jerrie425/qishi/releases/tag/v4.1.3) 解压，保留 `work` 和 `outputs` 的相对位置。双击 `outputs/启动象棋.command`，按终端显示的地址打开。停止服务请使用同一目录下的 `关闭象棋.command`。
-
-运行包包含四个分析引擎、所需权重和对应的第三方许可、源码。包内的 Rapfi 和 KataGo 面向 macOS 26.6 及以上。其他平台需另行准备匹配的引擎。
-
-### 从源码启动
-
-安装 Node.js 24 或更新版本及 npm。仓库已有构建好的网页，首次运行只需安装依赖。
+安装 Node.js 24 或更新版本和 npm。仓库已包含构建好的网页。
 
 ```sh
 git clone https://github.com/Jerrie425/qishi.git
@@ -77,11 +119,14 @@ npm ci
 HOST=127.0.0.1 PORT=8319 npm start
 ```
 
-打开 [本机大厅](http://127.0.0.1:8319/)。如需同一局域网内的朋友访问，在可信网络中改用 `HOST=0.0.0.0 PORT=8319 npm start`，再分享主机的局域网地址和端口。服务使用 Node.js 和 SQLite，需保持主机运行。
+打开[本机大厅](http://127.0.0.1:8319/)。要让同一局域网的朋友加入，可在可信网络中用 `HOST=0.0.0.0 PORT=8319 npm start` 启动，分享主机的局域网地址和端口。
 
-源码仓库不包含大型引擎二进制和模型。开房和对局可直接运行。需要四个引擎的赛后分析时，可从兼容的 Mac 完整包中复制 `work/engine/`，或参考[构建说明](work/engine/来源与构建.md)配置相应程序。跳棋、军棋、飞行棋和大富翁的评估代码随源码提供。
+- **源码版**可以直接开房、对局和回放。大型引擎与模型需[另行配置](work/engine/来源与构建.md)。跳棋、军棋、飞行棋和大富翁的评估代码随源码提供。
+- **Mac 完整包**含四款引擎、所需权重、第三方许可与对应源码。随包的 Rapfi 和 KataGo 面向 macOS 26.6 及以上。请保留 `outputs` 与 `work` 两个目录的相对位置。
+- **升级与备份**请先停服，备份整份 `work/state`，再迁移到新版本的 `work` 目录中。保留原访问地址和浏览器身份。
 
-## 开发与测试
+<details>
+<summary><strong>开发、测试与目录说明</strong></summary>
 
 在仓库根目录执行以下命令。构建脚本依赖 Bash 和 zip。
 
@@ -108,6 +153,10 @@ WK=1 node test/browser/exit.cjs
 
 在配好 Rapfi 和 KataGo 的主机上，还可执行 `node --test test/long-analysis.mjs`。此测试会实际分析五子棋和围棋长局，重启临时服务后复查缓存，可能耗时数分钟。
 
-## 许可
+</details>
+
+## 版本与许可
+
+[4.1.3 发行说明与校验](https://github.com/Jerrie425/qishi/releases/tag/v4.1.3) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Jerrie425/qishi/issues)
 
 应用代码按 [GPL-3.0-or-later](LICENSE) 分发。图像和音效独立于程序许可。第三方库、引擎及模型适用各自条款，参见[客户端许可](work/site/public/license.txt)和[引擎说明](work/engine/来源与构建.md)。请特别留意 [Pikafish 权重的使用条件](work/engine/NNUE-License.md)。
