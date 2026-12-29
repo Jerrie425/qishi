@@ -2,7 +2,7 @@
 
 八款桌游共用一个好友大厅。房主选好玩法、人数、用时和初始优势，发送房间链接或二维码，朋友用浏览器入座即可开局。支持手机和电脑。
 
-[下载 Mac 运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.2/qishi-4.1.2-macos-arm64.zip) · [版本与校验文件](https://github.com/Jerrie425/qishi/releases/tag/v4.1.2) · [玩法说明](outputs/棋室-使用说明.md) · [引擎与授权](work/engine/来源与构建.md)
+[下载 Mac 运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.3/qishi-4.1.3-macos-arm64.zip) · [版本与校验文件](https://github.com/Jerrie425/qishi/releases/tag/v4.1.3) · [玩法说明](outputs/棋室-使用说明.md) · [引擎与授权](work/engine/来源与构建.md)
 
 ![棋室的八款游戏入口](docs/lobby.jpg)
 
@@ -29,6 +29,15 @@
 
 ![国际象棋与琉璃五子棋的五套棋具](docs/pieces.jpg)
 
+## 4.1.3 更新
+
+- 四人军棋的悔棋不能跨过棋手出局的一手。出局后仍能在其他房间下棋，原局之后的普通着法可以照常协商撤回。
+- 离开历史记录、切换棋谱或开始再战时，迟到的复盘回复不会打断新对局。
+- 编辑设置和确认移出棋友都以打开页面时的房间状态为准。若房间已变化，需要重新确认，旧设置不会恢复已关闭的观战。
+- 刷新棋盘只核实当前棋位。重新入座后，上一次的退出请求会失效，即便仍坐在原位。
+- 象棋认输和协议和棋按结束时刻记录双方余时。邀请再战后返回大厅会撤回尚未接受的邀请。对方已接受时，可从大厅回到新局。
+- 跳棋和军棋的最后一个局面显示终局结果。要看参考走法或推演分支，请先回到较早的局面。
+
 ## 4.1.2 更新
 
 - 点「创建房间」或选择棋种时，会核实大厅留存的棋位。若原房已解散或你已被移出，可以直接创建新房间。「返回」只恢复仍然有效的本人棋位。
@@ -53,7 +62,7 @@
 
 ### 使用 Mac 运行包
 
-在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本。将 [完整包](https://github.com/Jerrie425/qishi/releases/tag/v4.1.2) 解压，保留 `work` 和 `outputs` 的相对位置。双击 `outputs/启动象棋.command`，按终端显示的地址打开。停止服务请使用同一目录下的 `关闭象棋.command`。
+在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本。将 [完整包](https://github.com/Jerrie425/qishi/releases/tag/v4.1.3) 解压，保留 `work` 和 `outputs` 的相对位置。双击 `outputs/启动象棋.command`，按终端显示的地址打开。停止服务请使用同一目录下的 `关闭象棋.command`。
 
 运行包包含四个分析引擎、所需权重和对应的第三方许可、源码。包内的 Rapfi 和 KataGo 面向 macOS 26.6 及以上。其他平台需另行准备匹配的引擎。
 
@@ -93,7 +102,7 @@ bash work/bundle-web.sh
 在 `work/site` 下执行。浏览器测试使用独立临时数据库，需让 Node.js 能加载 `playwright` 包。默认使用已安装的 Chrome，设置 `WK=1` 时使用 Playwright WebKit 和手机尺寸。运行前先构建网页，并按需安装对应浏览器。
 
 ```sh
-for test in join recovery exit room history analysis; do node "test/browser/$test.cjs" || exit 1; done
+for test in conflicts join recovery exit room history analysis; do node "test/browser/$test.cjs" || exit 1; done
 WK=1 node test/browser/exit.cjs
 ```
 
