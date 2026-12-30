@@ -273,7 +273,7 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('[data-a]')
  if(!el||el.disabled||el.dataset.a==='cell'&&performance.now()<drop)return
  const a=el.dataset.a
- const guarded=['make','choose','resume','checkRoom','review','openReview','issue','revoke','join','ok','ready','accept','confirm','share','again'].includes(a)
+ const guarded=['make','choose','resume','checkRoom','review','openReview','issue','revoke','join','takeSeat','ok','ready','accept','confirm','share','again'].includes(a)
  if(guarded)el.disabled=true
  run(async()=>{try{await handle(a,el.dataset.v,el)}finally{if(guarded&&el.isConnected)el.disabled=false}})
 })

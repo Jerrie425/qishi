@@ -306,10 +306,20 @@ async function analyze(mode,branch=null){
   }
  }
 }
+const renaming=new WeakMap()
 export async function renameLine(form){
- const v=ui.review
- const a=await api('renameLine',{game:v.game.game,ply:v.i,branch:ui.renameId,label:form.label.value})
- v.branches[v.i]=a.branches;close();showScores()
+ const v=ui.review,ply=Number(form.dataset.ply),branch=form.dataset.branch
+ const line=v?.branches[ply]?.find(b=>b.id===branch)
+ if(!form.isConnected||!line)return
+ renaming.set(line,form)
+ try{
+  const a=await api('renameLine',{game:v.game.game,ply,branch,label:form.label.value})
+  if(v!==ui.review||renaming.get(line)!==form)return
+  // Merge just this label. A later edit may have changed the list or modal.
+  line.label=a.branches.find(b=>b.id===branch).label
+  if(form.isConnected)close()
+  if(v.i===ply)showScores()
+ }finally{if(renaming.get(line)===form)renaming.delete(line)}
 }
 function asFile(g){
  const clean=s=>String(s).replace(/[\\\r\n"\[\]]/g,' ')
@@ -365,7 +375,7 @@ export function reviewAction(a,x){
   case 'tryPV':stopAuto();return openSand(value(v,i)?.pv||[],'参考走法')
   case 'loadLine':stopAuto();return openSand(b.line,b.label)
   case 'lineEval':return analyze('deep',x)
-  case 'rename':stopAuto();ui.renameId=x;return dialog('rename','重命名分支',`<form id="renameForm"><input name="label" maxlength="18" autofocus value="${esc(b.label)}" required><button class="btn primary wide" type="submit">保存</button></form>`)
+  case 'rename':stopAuto();return dialog('rename','重命名分支',`<form id="renameForm" data-ply="${i}" data-branch="${esc(x)}"><input name="label" maxlength="18" autofocus value="${esc(b.label)}" required><button class="btn primary wide" type="submit">保存</button></form>`)
   case 'remove':stopAuto();return confirmIt('删除分支','删除私人分支「'+esc(b.label)+'」？',async()=>{
    v.branches[i]=(await api('deleteLine',{game:g.game,ply:i,branch:x})).branches
    showReview()

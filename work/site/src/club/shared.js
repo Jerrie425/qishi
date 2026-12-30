@@ -23,7 +23,7 @@ export function generate(){
  const pool=['观澜','听松','竹隐','照夜','怀川','星野','青岚','弈秋','闲云','墨白','长风','无涯','执墨','鹤归','江舟','溪月','南山','知弈','春山','长安','闻笛','霁青']
  return pool[Math.floor(Math.random()*pool.length)]
 }
-const fresh=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('')
+export const fresh=(bytes=32)=>Array.from(crypto.getRandomValues(new Uint8Array(bytes)),v=>v.toString(16).padStart(2,'0')).join('')
 if(!/^[a-f0-9]{64}$/.test(db.getItem('chess_token')||''))db.setItem('chess_token',fresh())
 export const me=()=>({name:getName(),icon:myIcon()})
 const more={

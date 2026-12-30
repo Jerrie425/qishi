@@ -91,7 +91,7 @@ export function createClub(ctx){
   sql('DELETE FROM club_rooms WHERE code=?').run(r.code)
   wake(r)
  }
- function end(r,result){r.status='ended';r.ended=now();r.offer=null;r.result=result;r.again=[]}
+ function end(r,result,t=now()){r.status='ended';r.ended=t;r.offer=null;r.result=result;r.again=[]}
  function begin(r){
   r.status='playing';r.since=r.started=now();r.left=clockStart(r)
   r.keys=[key(r.s)]
@@ -102,21 +102,21 @@ export function createClub(ctx){
  }
  function apply(r,step,t){
   const old=r.s.turn
+  const result=step.result||(r.moves.length+1>=2000?{winner:-1,reason:'达到房间 2000 手上限'}:null)
+  // An opponent retiring leaves the current clock running unless the turn
+  // changes or the game ends. Settle it before taking the replay snapshot.
+  if(step.m.op==='retire'&&step.m.p!==old&&(result||step.s.turn!==old))elapsed(r,t)
   r.moves.push({...step.m,at:t,left:[...r.left]})
   r.s=step.s;r.offer=null
   r.keys.push(key(r.s))
   if(step.m.op!=='retire'||old===step.m.p||r.s.turn!==old)r.since=t
-  if(step.result)end(r,step.result)
-  else if(r.moves.length>=2000)end(r,{winner:-1,reason:'达到房间 2000 手上限'})
+  if(result)end(r,result,t)
  }
  function eliminate(r,p,reason,t){
-  if(isDice(r.cfg.kind)){
-   const change=retireDice(r.s,p,reason)
-   if(p!==r.s.turn&&(change.s.turn!==r.s.turn||change.result))elapsed(r,t)
-   apply(r,change,t)
-  }else if(r.cfg.kind==='army')apply(r,retireArmy(r.s,p,reason),t)
+  if(isDice(r.cfg.kind))apply(r,retireDice(r.s,p,reason),t)
+  else if(r.cfg.kind==='army')apply(r,retireArmy(r.s,p,reason),t)
   else if(r.cfg.kind==='star')apply(r,retire(r.s,p,reason),t)
-  else end(r,reason==='超时'?timeout(r.s):{winner:1-p,reason})
+  else end(r,reason==='超时'?timeout(r.s):{winner:1-p,reason},t)
  }
  function expire(r){
   if(r.status!=='playing'||r.s.scoring)return
@@ -265,7 +265,12 @@ export function createClub(ctx){
  function action(r,id,a,op){
   const p=place(r,id)
   if(op==='leave'){
-   requireOk(sameAdmission(r,a,p,admission(r,p,id),id),'对局或座位已变化，请重新确认',409)
+   // Leave may overtake the join, or arrive after the watcher was seated.
+   // Only this tab's exact transition may cross that change of role.
+   const transfer=r.players[p]?.transfer
+   const cancelling=transfer&&r.status==='waiting'&&a.game===r.game&&a.me===-1&&a.host===false&&
+    a.seatKey===transfer.watchKey&&a.transfer===transfer.id
+   requireOk(cancelling||sameAdmission(r,a,p,admission(r,p,id),id),'对局或座位已变化，请重新确认',409)
    if(p<0){unregister(r,id);wake(r);return {left:true}}
    requireOk(r.status!=='playing'||protectedSeat(r.s,p),'请先结束当前对局')
    if(r.status==='waiting'){
@@ -307,6 +312,8 @@ export function createClub(ctx){
     r.players[p].ready=!r.players[p].ready
     if(r.players.every(u=>u.ready))begin(r)
    }else requireOk(false,'请先准备或等待房主操作')
+   // Explicit player actions supersede a pending spectator cancellation.
+   if(['sit','ready','layout'].includes(op))delete r.players[place(r,id)].transfer
   }else if(r.status==='playing')inPlay(r,p,op,a)
   else if(op==='again'){
    requireOk(!busy(id,r.code),'你还有未结束的房间')
@@ -434,7 +441,13 @@ export function createClub(ctx){
   requireOk(r,'房间不存在或已过期',404)
   expire(r)
   if(op==='find')return {kind:r.cfg.kind,locked:!access(r,id)&&!!r.lock,watch:r.cfg.watch,member:place(r,id)>=0,open:r.status==='waiting'&&r.players.includes(null),count:r.cfg.count}
+  if(op==='join'&&a.transfer!=null){
+   const viewer=watcher(r,id)
+   requireOk(viewer&&a.game===r.game&&a.me===-1&&a.seatKey===viewer.key&&a.watch!==true&&
+    typeof a.transfer==='string'&&/^[a-f0-9]{32}$/.test(a.transfer),'观战席已变化，请重新进入房间',409)
+  }
   if(op==='join'&&place(r,id)<0){
+   requireOk(a.watch!==true||r.cfg.watch,'房主未开放观战',403)
    if(!watcher(r,id))checkEntry(r,a,id,ip)
    if(a.watch===true){touchAudience(r,id,a.name,a.icon);wake(r)}
    else{
@@ -442,7 +455,9 @@ export function createClub(ctx){
     requireOk(!busy(id),'你还有未结束的房间，请先返回原房间')
     const p=a.seat??r.players.indexOf(null)
     requireOk(validIndex(p,r.cfg.count)&&!r.players[p],'该位置已有棋手')
-    r.players[p]=seat(a,id,ctx);unregister(r,id);touch(r,id);persist(r)
+    r.players[p]=seat(a,id,ctx)
+    if(a.transfer!=null)r.players[p].transfer={id:a.transfer,watchKey:a.seatKey}
+    unregister(r,id);touch(r,id);persist(r)
    }
   }
   requireOk(access(r,id),'你还没有入座',403)

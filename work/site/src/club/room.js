@@ -4,7 +4,7 @@ import {landed} from './flight.js'
 import QRCode from 'qrcode'
 import {cursor,updated} from '../room-updates.js'
 import {shareBase} from '../invite.js'
-import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,active,disabled,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
+import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,fresh,active,disabled,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
 import {apply} from './themes.js'
 import {side,summary,protectedSeat,didWin,undoCount} from './rules.js'
 import {area} from './grid.js'
@@ -19,7 +19,7 @@ const actionKey=(r)=>r.game+':'+r.rev
 const canSeat=r=>r.me>=0&&!protectedSeat(r.s,r.me)
 const owns=r=>r.players[r.me]
 const gone=r=>!r||ui.r?.code!==r.code
-let session=0,controller=null,tick=null,watchdog=0,departure=null
+let session=0,controller=null,tick=null,watchdog=0,departure=null,taking=null
 let callbacks={}
 export function roomBindings(f){callbacks=f}
 function network(lost){
@@ -27,7 +27,7 @@ function network(lost){
  $('#offline').textContent=lost?'连接中断，正在重连…':''
 }
 export function stopRoom(){
- clearDeparture()
+ taking=null;clearDeparture()
  session++;ui.pending=false;controller?.abort();controller=null;clearInterval(tick);clearTimeout(watchdog);network(false)
 }
 export function roomURL(r,watch=false){
@@ -351,7 +351,7 @@ async function leaveWaiting(x){
  if(text)text.textContent=busy
  x.timer=setTimeout(()=>{if(sameSeat(x)&&text)text.textContent='正在核实房间状态…'},3000)
  try{
-  const answer=await api('leave',seatOf(x))
+  const answer=await api('leave',{...seatOf(x),transfer:x.transfer})
   if(!sameSeat(x))return
   if(answer.left)return callbacks.left?.()
  }catch{
@@ -378,8 +378,11 @@ export async function change(op,args={}){
  if(!r||departure)return
  if(op==='again'||op==='leave')cancelReview()
  if(op==='leave'&&(r.status==='waiting'||r.me===-1)){
-  departure={session,...seatOf(r)}
-  return leaveWaiting(departure)
+  const x=departure={session,...seatOf(r),transfer:taking}
+  if(!taking)return leaveWaiting(x)
+  taking=null
+  try{return await leaveWaiting(x)}
+  finally{if(session===x.session)reconnect(session,true)}
  }
  if(ui.pending)return
  ui.pending=true
@@ -405,7 +408,22 @@ export async function change(op,args={}){
   }
  }
 }
-export async function enter(code,watch=false,password='',seat){
+async function takeSeat(r,seat){
+ if(taking||departure||r.me!==-1||r.status!=='waiting')return
+ // A poll can reveal the new seat before the join reply. Keep the watcher
+ // ticket stable until this request (or the matching Leave) has settled.
+ const transfer=taking=fresh(16),scope=++session
+ controller?.abort()
+ const current=()=>session===scope&&taking===transfer
+ try{
+  const result=await joinRoom({api,params:{...seatOf(r),...me(),seat,transfer,watch:false},current,
+   refresh:refreshHall,unconfirmed:()=>toast('正在核实棋位…')})
+  if(result&&current())enterRoom(result.room)
+ }finally{
+  if(current()){taking=null;reconnect(scope,true)}
+ }
+}
+export async function enter(code,watch=false,password=''){
  code=String(code).trim()
  const match=code.match(/[?&]room=(\d{6})\b/)
  if(match){watch=watch||/[?&]watch=1/.test(code);code=match[1]}
@@ -418,13 +436,14 @@ export async function enter(code,watch=false,password='',seat){
   info=data
   if(info.kind==='xiangqi'){location.assign('/xiangqi?room='+code+(watch?'&watch=1':''));return false}
   if(!info.member){
+   if(watch&&!info.watch){callbacks.closed?.('房主未开放观战');return false}
    if(info.watch&&!info.open&&!watch){joinDialog(code,info,true,'棋位已满，可进入观战席');return false}
    if(info.locked&&!password){joinDialog(code,info,watch);return false}
   }
   return true
  }
  try{
-  const result=await joinRoom({api,params:{code,...me(),password,watch,seat},form,current,prepare,
+  const result=await joinRoom({api,params:{code,...me(),password,watch},form,current,prepare,
    refresh:refreshHall,unconfirmed:()=>{
     if(ui.page==='room'){resync();toast('正在核实棋位…');return}
     callbacks.closed?.(watch?'观战连接中断，请重新进入。':'暂时无法确认入座结果，联网后会自动核实。')
@@ -432,6 +451,7 @@ export async function enter(code,watch=false,password='',seat){
   if(result&&current())enterRoom(result.room)
  }catch(e){
   if(!current())return
+  if(watch&&e.status===403)return callbacks.closed?.(e.message)
   if(e.status===401){joinDialog(code,{...info,locked:true},watch,e.message);return}
   if([400,403,404,409].includes(e.status))refreshHall()
   throw e
@@ -466,7 +486,7 @@ export function roomAction(a,v){
     return change('kick',{seat,game,rev})
    },'移出',true)
   }
-  case 'takeSeat':return enter(r.code,false,'',v!=null?+v:undefined)
+  case 'takeSeat':return takeSeat(r,v!=null?+v:undefined)
   case 'sit':return change('sit',{seat:+v})
   case 'ready':case 'undo':case 'draw':case 'again':case 'claim':return change(a)
   case 'offline':return confirmIt('断线处理','棋友已离线超过两分钟，确认处理本局？',()=>change('offline'))
