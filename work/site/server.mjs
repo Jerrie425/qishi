@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url'
 import {readFileSync,readdirSync,mkdirSync} from 'node:fs'
 import {resolve,join,extname} from 'node:path'
 import {setup,play,opp,adjudicate} from './src/rules.js'
-import {previous,remember,canWait,packet,sameAdmission,validAction,recordVote} from './room-updates.mjs'
+import {previous,remember,canWait,packet,sameAdmission,validAction,recordVote,inviteAgain,mayWithdraw} from './room-updates.mjs'
 import {batchAnalysis} from './analysis-batch.mjs'
 import {evaluate,closeEngine,pikafish} from './engine.mjs'
 const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
@@ -230,7 +230,7 @@ function action(r,id,a){
  }else if(r.status==='ended'&&a.op==='again'){
   if(occupied(id,r.code)||club.occupied(id))invalid('请先退出其他房间')
   if(r.again.includes(opp(c))&&(occupied(r[opp(c)].id,r.code)||club.occupied(r[opp(c)].id)))invalid('对方已在其他对局')
-  if(!r.again.includes(c))r.again.push(c)
+  if(!r.again.includes(c))inviteAgain(r,c,a.rev)
   if(r.again.length===2){
    const removed=r.cfg.byPiece?r.cfg.remove.map(i=>89-i):r.cfg.remove.slice()
    const start=setup(removed)
@@ -280,9 +280,21 @@ function branchStore(table){
   }catch(e){db.exec('ROLLBACK');throw e}
   return {branches:list(id,game,ply)}
  }
- return {list,change}
+ // A saved line is unique by moves. Re-saving it must not act as an
+ // unversioned rename or recreate a branch deleted during the request.
+ function save(id,game,ply,same,a,line,fallback){
+  if(a.existing!=null&&same?.id!==a.existing)invalid('分支已变化，请重新打开复盘',409)
+  if(same){
+   if(a.existing===same.id&&a.edit)return {branch:same.id,...change(id,game,ply,same,a,false)}
+   return {branch:same.id,branches:list(id,game,ply)}
+  }
+  const branch=randomUUID(),label=lineLabel(a.label,fallback)
+  sql(`INSERT INTO ${table} VALUES(?,?,?,?,?,?,?)`).run(id,game,ply,branch,label,JSON.stringify(line),now())
+  return {branch,branches:list(id,game,ply)}
+ }
+ return {list,change,save}
 }
-const {list:variations,change:changeLine}=branchStore('variations')
+const {list:variations,change:changeLine,save:saveLine}=branchStore('variations')
 function variationsFor(id,game){
  const groups={}
  for(const row of sql('SELECT DISTINCT ply FROM variations WHERE owner=? AND game=?').all(id,game))groups[row.ply]=variations(id,game,row.ply)
@@ -374,7 +386,7 @@ function pendingRematch(id){
     (!pending||r.updated>pending.updated))pending=r
  return pending
 }
-const club=createClub({db,sql,send,lines:branchStore("club_lines"),pendingRematch,watcher,roster,unregister,audience,viewers,checkEntry,touchAudience,roomPassword,nick,seal,rate,localInvite,lineLabel,legacy:rooms,legacyBusy:occupied})
+const club=createClub({db,sql,send,lines:branchStore("club_lines"),pendingRematch,watcher,roster,unregister,audience,viewers,checkEntry,touchAudience,roomPassword,nick,seal,rate,localInvite,legacy:rooms,legacyBusy:occupied})
 async function rpc(a,id,ip,req,res){
  const op=a.op,code=String(a.code||'')
  if(typeof op==='string'&&op.startsWith('club.'))return club.handle(a,id,ip,req,res)
@@ -424,11 +436,8 @@ async function rpc(a,id,ip,req,res){
    for(const m of a.line){const v=play(f,m,1);out.push({from:v.from,to:v.to});f=v.fen}
    const identical=list.find(v=>v.line.length===out.length&&v.line.every((m,j)=>m.from===out[j].from&&m.to===out[j].to))
    if(!identical&&list.length>=12)invalid('此处已存 12 条分支，请先移除一条')
-   const branch=identical?.id||randomUUID()
    const first=play(i?g.moves[i-1].fen:g.start,out[0],1).note
-   const label=lineLabel(a.label,identical?.label||first+' · '+out.length+' 手')
-   sql('INSERT OR REPLACE INTO variations VALUES(?,?,?,?,?,?,?)').run(id,g.game,i,branch,label,JSON.stringify(out),now())
-   return {line:out,branch,branches:variations(id,g.game,i)}
+   return {line:out,...saveLine(id,g.game,i,identical,a,out,first+' · '+out.length+' 手')}
   }
   const deep=a.mode==='deep'
   if(a.branch!=null){
@@ -477,6 +486,7 @@ async function rpc(a,id,ip,req,res){
  if(op==='leave'){
   const me=access(r,id)
   if(!sameAdmission(r,a,me,admission(r,me,id),id))invalid('对局或座位已变化，请重新确认',409)
+  if(!mayWithdraw(r,a,me))invalid('再战邀请已变化，请重新确认',409)
  }
  if(op==='kickWatch'&&id===r.owner){
   const v=viewers(r).find(v=>v.key===a.key)

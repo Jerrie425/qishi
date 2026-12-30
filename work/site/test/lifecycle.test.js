@@ -287,3 +287,113 @@ for(const kind of ['xiangqi','gobang']){
   await rename('不能复活',6,v.version,400)
  })
 }
+
+for(const [kind,count] of [['star',6],['army',4],['flight',4],['estate',6]]){
+ test(kind+' · 同一和棋提议可同时表态，拒绝重复票和上一轮同意票',async t=>{
+  const {read,act,call,start}=await table(t,kind,count)
+  await start()
+  const others=Array.from({length:count-1},(_,i)=>i+1)
+  const ballot=async i=>({...snapshot(await read(i)),accept:true})
+  await act(0,'draw')
+  const old=await ballot(2)
+  await act(1,'reply',{accept:false})
+  await act(0,'draw')
+  const current=await Promise.all(others.map(ballot))
+  await call(1,'reply',current[0])
+  await call(1,'reply',current[0],409)
+  await call(2,'reply',old,409)
+  assert.deepEqual((await read(0)).offer.yes,[0,1])
+  await Promise.all(others.slice(1).map(i=>call(i,'reply',current[i-1])))
+  const r=await read(0)
+  assert.equal(r.status,'ended')
+  assert.equal(r.result.reason,'协商和棋')
+  await call(2,'reply',current[1],409)
+ })
+}
+for(const kind of ['army','star']){
+ test(kind+' · 悔棋只合并同一段走法的票，另一手的同意无效',async t=>{
+  const {read,act,call,start}=await table(t,kind,4)
+  await start()
+  const move=async i=>{
+   const {s}=await read(i),options=kind==='army'?pathsArmy:paths
+   const from=s.b.findIndex((v,j)=>v===i+1&&[...options(s,j).keys()].some(k=>!s.b[k]))
+   const to=[...options(s,from).keys()].find(j=>!s.b[j])
+   assert.ok(Number.isInteger(to))
+   await act(i,'move',{move:{from,to}})
+  }
+  await move(0);await act(0,'undo')
+  const old={...snapshot(await read(3)),accept:true}
+  await move(1);await act(0,'undo')
+  const votes=await Promise.all([1,2,3].map(async p=>({...snapshot(await read(p)),accept:true})))
+  await call(1,'reply',votes[0])
+  await call(3,'reply',old,409)
+  await Promise.all([2,3].map(i=>call(i,'reply',votes[i-1])))
+  const r=await read(0)
+  assert.equal(r.moves.length,0);assert.equal(r.s.turn,0)
+  assert.equal(r.offer,null)
+  await call(1,'reply',votes[0],409)
+ })
+}
+test('围棋 · 双方同时确认可直接结算，改过死子或继续下棋后必须重投',async t=>{
+ const {read,act,call,start}=await table(t,'go')
+ await start()
+ await act(0,'move',{move:{to:33}})
+ const pass=async()=>{for(const i of [1,0])await act(i,'move',{move:{op:'pass'}})}
+ await pass()
+ const first=snapshot(await read(0))
+ await act(1,'resume');await pass()
+ const second=snapshot(await read(0))
+ await act(0,'mark',{to:33})
+ const a=snapshot(await read(0)),b=snapshot(await read(1))
+ await call(1,'confirm',b)
+ await call(1,'confirm',b,409)
+ await call(0,'confirm',first,409);await call(0,'confirm',second,409)
+ assert.deepEqual((await read(0)).confirmed,[1])
+ const {room}=await call(0,'confirm',a)
+ assert.equal(room.status,'ended');assert.deepEqual(room.dead,[33])
+ await call(0,'confirm',a,409)
+})
+for(const kind of ['xiangqi','gobang']){
+ test(kind+' · 只撤回对应的邀请，重启和同局重发后旧返回失效',async t=>{
+  const {read,act,call,start,stop,restart}=await table(t,kind)
+  await start();await act(1,'resign')
+  const inflight={...snapshot(await read(0)),cancelAgain:true}
+  await act(0,'again')
+  const first={...snapshot(await read(0)),cancelAgain:true}
+  await call(0,'leave',inflight)
+  await act(0,'again')
+  await stop();await restart()
+  await call(0,'leave',first,409)
+  await call(0,'leave',inflight,409)
+  const pending=await read(0)
+  assert.deepEqual(pending.again,[pending.me])
+  assert.equal((await act(1,'again')).room.status,'waiting')
+ })
+ test(kind+' · 保存已有分支不会回退名称，主动编辑有序且删除后不能被旧保存复活',async t=>{
+  const {start,read,act,call,stop,restart}=await table(t,kind)
+  await start()
+  await act(0,'move',kind==='xiangqi'?parseMove('h2e2'):{move:{to:112}})
+  await act(1,'resign')
+  const game=(await read(0)).game,ply=0,line=[kind==='xiangqi'?parseMove('b0c2'):{to:99}]
+  const save={game,ply,line,label:'初稿'}
+  const {branch}=await call(0,'saveLine',save)
+  const version=n=>'3'.repeat(32)+'.'+n
+  await call(0,'renameLine',{game,ply,branch,label:'修改完成',edit:version(2),base:''})
+  const draft={...save,existing:branch}
+  for(const args of [save,draft]){
+   const {branches}=await call(0,'saveLine',args)
+   assert.equal(branches.length,1)
+   assert.equal(branches[0].version,version(2));assert.equal(branches[0].label,'修改完成')
+  }
+  await call(0,'saveLine',{...draft,edit:version(1),base:''},409)
+  await call(0,'saveLine',{...draft,edit:'4'.repeat(32)+'.1',base:''},409)
+  await call(0,'saveLine',{...draft,edit:version(3),label:'主动更名',base:version(2)})
+  await stop();await restart()
+  const after=await call(0,'review',{game})
+  assert.equal(after.branches[0][0].label,'主动更名')
+  assert.equal(after.branches[0][0].version,version(3))
+  await call(0,'deleteLine',{game,ply,branch})
+  await call(0,'saveLine',draft,409)
+  assert.deepEqual((await call(0,'review',{game})).branches,{})
+ })
+}

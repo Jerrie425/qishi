@@ -72,8 +72,11 @@ export async function loadReview(api,game){
 // is local to this document and intentionally independent of the device key.
 let editor,sequence=0
 const edits=new WeakMap()
-export async function renameBranch(api,view,form,label){
- const ply=Number(form.dataset.ply),branch=form.dataset.branch
+export function renameBranch(api,view,form,label){
+ return editName(api,view,form,'renameLine',{ply:Number(form.dataset.ply),branch:form.dataset.branch,label})
+}
+async function editName(api,view,form,op,args){
+ const {ply,branch}=args
  const line=()=>view?.branches[ply]?.find(b=>b.id===branch)
  if(!form.isConnected||!line())return
  editor??=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
@@ -83,7 +86,7 @@ export async function renameBranch(api,view,form,label){
  orders.set(key,edit)
  const latest=()=>orders.get(key)===edit
  try{
-  const data=await api('renameLine',{game:view.game.game,ply,branch,label,edit,base})
+  const data=await api(op,{game:view.game.game,...args,edit,base})
   if(!latest()||!line())return
   const saved=data.branches.find(b=>b.id===branch)
   // Never restore an older snapshot of the other branches or another ply.
@@ -93,4 +96,24 @@ export async function renameBranch(api,view,form,label){
  }catch(e){
   if(latest()&&form.isConnected)throw e
  }finally{if(latest())orders.delete(key)}
+}
+
+// Apply only the row touched by a response. Other branches may already
+// have been added, renamed or removed while the request was in flight.
+export async function savePrivateLine(api,view,ply,line,form,originalName){
+ const list=()=>view.branches[ply]||[]
+ const body=JSON.stringify(line),old=list().find(b=>JSON.stringify(b.line)===body)
+ const label=form?.label.value
+ const args={game:view.game.game,ply,line,label,existing:old?.id}
+ if(old&&label?.trim()&&label!==originalName){
+  return editName(api,view,form,'saveLine',{...args,branch:old.id})
+ }
+ const data=await api('saveLine',args)
+ const saved=data.branches.find(b=>b.id===data.branch)
+ if(!old&&saved&&!list().some(b=>b.id===saved.id))view.branches[ply]=[saved,...list()]
+ return true
+}
+export async function removePrivateLine(api,view,ply,branch){
+ await api('deleteLine',{game:view.game.game,ply,branch})
+ view.branches[ply]=(view.branches[ply]||[]).filter(b=>b.id!==branch)
 }

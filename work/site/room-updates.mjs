@@ -62,13 +62,31 @@ export function sameAdmission(r,a,me,key,id){
   (a.seatKey!=null?a.seatKey===key:r.owner===id||a.rev===r.rev)
 }
 
-// Only consecutive votes by other seats commute. A new game, a different
-// action (including leave/config), or a restarted server ends this window.
+// A player may cancel a still-in-flight invitation from its starting
+// revision. After cancellation and reissue the old revision cannot match.
+// Store this on the private seat so the boundary survives a restart.
+export function inviteAgain(r,me,rev){
+ const player=(r.players||r)[me]
+ player.invitation={base:rev,accepted:r.rev+1}
+ r.again.push(me)
+}
+export function mayWithdraw(r,a,me){
+ if(r.status!=='ended'||!r.again.includes(me))return true
+ const ticket=(r.players||r)[me].invitation
+ if(!ticket)return true // Invitation from a pre-upgrade room.
+ const floor=a.cancelAgain===true?ticket.base:ticket.accepted
+ return Number.isSafeInteger(a.rev)&&a.rev>=floor&&a.rev<=r.rev
+}
+
+// Only consecutive votes by other seats commute. Acceptances must be
+// for the same unbroken offer, confirmations for the same scoring board.
+// A move, withdrawal, new offer, dead-stone edit or restart ends the window.
 const votes=new WeakMap()
-const voting=(r,op)=>op==='ready'&&r.status==='waiting'||op==='again'&&r.status==='ended'
+const voting=(r,op)=>op==='ready'&&r.status==='waiting'||op==='again'&&r.status==='ended'||
+ r.status==='playing'&&(op==='reply'&&!!r.offer?.yes||op==='confirm'&&r.s?.scoring)
 export function validAction(r,a,op,me,key,id){
  if(a.game!=null&&a.game!==r.game)return false
- if(!voting(r,op))return a.rev===r.rev
+ if(!voting(r,op)||op==='reply'&&a.accept!==true)return a.rev===r.rev
  if(a.seatKey!=null&&!sameAdmission(r,a,me,key,id))return false
  if(a.rev===r.rev)return true
  const v=votes.get(r)

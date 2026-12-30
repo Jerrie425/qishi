@@ -4,6 +4,7 @@ import {teamName} from './army.js'
 import {icons} from '../icons.js'
 import {prefs,arm,prepare,mute,sound,save,silence} from '../audio.js'
 import {actionStart} from '../traffic.js'
+import {clockSamples} from '../room-updates.js'
 import {names,side,games,tint} from './rules.js'
 export const $=(q,node=document)=>node.querySelector(q),$$=(q,node=document)=>Array.from(node.querySelectorAll(q))
 export const ui={
@@ -97,6 +98,7 @@ export async function copy(value){
  }
  toast('已复制')
 }
+const sampleClock=clockSamples()
 export async function api(op,args={},signal,timeout){
  const wait=op==='wait',c=new AbortController(),t=Date.now(),timer=setTimeout(()=>c.abort(),timeout??(wait?23600:op==='sync'?7000:op==='leave'?9000:op==='ready'?10000:45000))
  const abort=()=>c.abort()
@@ -109,7 +111,7 @@ export async function api(op,args={},signal,timeout){
   const v=await res.json()
   if(!res.ok)throw analysisError(v,res)
   if(signal?.aborted)return v
-  if(!wait&&op!=='analysis'&&Date.now()-t<5000)ui.clock=v.now-(t+Date.now())/2
+  if(sampleClock(v.now,wait)&&op!=='analysis'&&Date.now()-t<5000)ui.clock=v.now-(t+Date.now())/2
   if(typeof v.inviteOrigin==='string'&&v.now>=(ui.originAt||0)){
    ui.originAt=v.now
    const changed=ui.origin!==v.inviteOrigin

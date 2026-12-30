@@ -1,7 +1,7 @@
 import {joinRoom,showRoomURL,restoringRoom,seatOf,submitVote,redeemPlayer,resumePlayer} from './room-join.js'
-import {createRoom,lobbyLookup,pendingSeat,clearSeatCheck,saveRoomEdit,settingsChanged} from './room-creation.js'
-import {cursor,updated} from './room-updates.js'
-import {pager,recordsLoader,loadReview,cancelReview,renameBranch} from './history.js'
+import {createRoom,lobbyLookup,pendingSeat,clearSeatCheck,saveRoomEdit,settingsChanged,noteSeatActivity} from './room-creation.js'
+import {cursor,updated,actionSettled,clockSamples} from './room-updates.js'
+import {pager,recordsLoader,loadReview,cancelReview,renameBranch,savePrivateLine,removePrivateLine} from './history.js'
 import {blocked,analysisError,runAnalysis,withProgress} from './analysis-progress.js'
 import {localPage as isHostMac,shareBase} from './invite.js'
 import {media,paced,actionStart} from './traffic.js'
@@ -50,6 +50,7 @@ let codeArg=new URLSearchParams(location.search).get('room')||''
 const roomText=code=>code.slice(0,3)+' '+code.slice(3)
 const human=(n)=>n<10?'0'+n:String(n)
 function toast(msg,ttl=2750){const box=$('#notice');box.textContent=msg;box.classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>box.classList.remove('visible'),ttl)}
+const sampleClock=clockSamples()
 async function api(op,data={},signal,timeout=35000){
  const scope=syncId,finish=op==='wait'?null:actionStart()
  const t=Date.now(),ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),timeout)
@@ -63,7 +64,7 @@ async function api(op,data={},signal,timeout=35000){
  }catch(e){if(signal?.aborted)throw e;throw Error('网络连接中断，请重试')}finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);finish?.()}
  if(!res.ok)throw analysisError(json,res)
  if(scope!==syncId||signal?.aborted)return json
- if(op!=='wait'&&op!=='analysis'&&Date.now()-t<4500)serverDelta=json.now-(t+Date.now())/2
+ if(sampleClock(json.now,op==='wait')&&op!=='analysis'&&Date.now()-t<4500)serverDelta=json.now-(t+Date.now())/2
  if(typeof json.inviteOrigin==='string'&&json.now>=lastOriginAt){
   lastOriginAt=json.now
   if(inviteOrigin!==json.inviteOrigin){
@@ -588,14 +589,14 @@ function receive(r){
  if(!room||room.code!==r.code||r.rev<room.rev)return
  if(r.rev===room.rev&&r.seatKey===room.seatKey){syncPresence(r);return}
  const old=room;room=r;rememberSeat(r)
- // A poll can open the next board before Ready or Again replies.
- if(old.status!==r.status&&(pending?.op==='ready'||pending?.op==='again'))pending=false
+ if(r.me!=='watch'&&r.status!=='ended'&&(old.game!==r.game||old.status!==r.status))noteSeatActivity()
  const newMove=old.game===r.game&&old.moves.length+1===r.moves.length
  const ended=r.status==='ended'&&old.status!=='ended'
  const prev=pendingMove,confirmed=newMove&&prev?.game===r.game&&prev.rev===old.rev&&prev.latest.fen===r.moves.at(-1).fen
  const keep=confirmed&&prev.board.isConnected?prev.board:null
  if(prev?.game===old.game)pendingMove=null
  if(exitIntent&&!validExit(exitIntent))cancelChangedExit()
+ if(!exitIntent&&actionSettled(pending,old,r))pending=false
  if(r.game!==old.game||ended||old.status!==r.status){
   if(!exitIntent)closeModal()
   closeSand(false);clearFx();animating=false;go('room')
@@ -803,9 +804,10 @@ function closeSand(refresh=true){
 }
 async function saveLine(){
  const s=sand,owner=review
- const v=await api('saveLine',{game:s.g.game,ply:s.i,line:s.line.slice(0,s.idx).map(({from,to})=>({from,to}))})
+ await savePrivateLine(api,owner,s.i,s.line.slice(0,s.idx).map(({from,to})=>({from,to})))
  if(review!==owner)return
- resetBranches(owner,s.i,v.branches)
+ refreshBranches(owner,s.i)
+ if(sand!==s)return
  toast('已保存'+(s.i?'第 '+s.i+' 手':'初始局面')+'的推演分支')
 }
 const dateLabel=t=>{let d=new Date(t);return d.getFullYear()+'-'+human(d.getMonth()+1)+'-'+human(d.getDate())}
@@ -939,8 +941,8 @@ function listBranches(){
  <div>${[['branch','试走'],['branchScore','分析分支'],['labelBranch','改名'],['dropBranch','删除']].filter(([a])=>a!=='branchScore'||!blocked(r.engine)).map(([action,label])=>btn(action,label,'smallText','','data-v="'+j+'"')).join('')}</div></div>`).join('')}</div>
  ${btn('emptyLine','新建分支','gold primary','sand')}`)
 }
-function resetBranches(r,ply,list){
- r.branches[ply]=list
+function refreshBranches(r,ply){
+ const list=r.branches[ply]||[]
  if(list.length)r.lines[ply]=list[0].line
  else delete r.lines[ply]
  delete r.branchValues[ply]
@@ -953,11 +955,13 @@ async function renameLine(form){
 }
 async function deleteBranch(branch){
  const r=review,ply=r.i
- const answer=await api('deleteLine',{game:r.game.game,ply,branch})
+ await removePrivateLine(api,r,ply,branch)
  if(r!==review)return
- resetBranches(r,ply,answer.branches)
- closeModal();drawReview()
- if(answer.branches.length)listBranches()
+ refreshBranches(r,ply)
+ if(r.i!==ply||sand||modalKind&&modalKind!=='branches')return
+ drawReview()
+ if(r.branches[ply].length)listBranches()
+ else if(modalKind==='branches')closeModal()
 }
 async function rateBranch(v){
  const r=review,ply=r.i,mode=r.mode,entry=r.branches[ply][Number(v||0)]
@@ -1137,6 +1141,9 @@ async function returnToLobby(){
  // A simultaneous acceptance may already have created a different match.
  // Do not dissolve it. The lobby will look up the actual current seat.
  if(!current(id,r.code))return
+ // The room number survives a rematch. Honour a request to return to
+ // the lobby only until the player commits to the new game.
+ if(room.game!==r.game&&(room.status!=='waiting'||room[room.me]?.ready||pending?.op==='ready'||editing||exitIntent))return
  lobby()
  if(warning)toast(warning,4500)
 }

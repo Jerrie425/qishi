@@ -7,6 +7,7 @@ import {board,keepView} from './board.js'
 import {routeTools,roomBoard,scoring} from './room.js'
 import {area} from './grid.js'
 import {moveFx} from './motion.js'
+import {savePrivateLine} from '../history.js'
 export function closeSand(){
  if(!ui.sand)return
  ui.sand=null;ui.manual=false;resetSelection()
@@ -96,12 +97,13 @@ export function saveVariation(){
  if(!q.i)return
  dialog('saveBranch','保存私人分支',`<form id="lineForm"><p class="hint">第 ${q.base} 手之后的 ${q.i} 手推演，仅你可见。</p><label class="field">分支名<input name="label" placeholder="${esc(q.list[0].note)} · ${q.i} 手" value="${esc(q.name)}" maxlength="18" autofocus></label><button class="btn primary wide" type="submit">保存</button></form>`)
 }
-export async function saveBranch(name){
+export async function saveBranch(form){
  const q=ui.sand,v=ui.review
- const resp=await api('saveLine',{game:v.game.game,ply:q.base,line:q.list.slice(0,q.i).map(actionOf),label:name})
- if(!q||q!==ui.sand||!v||v!==ui.review)return
- v.branches[q.base]=resp.branches
+ if(!q||!v||!form.isConnected)return
+ const saved=await savePrivateLine(api,v,q.base,q.list.slice(0,q.i).map(actionOf),form,q.name)
+ if(!saved||!form.isConnected||q!==ui.sand||v!==ui.review)return
  close();closeSand();toast('已保存私人分支')
+ return true
 }
 export function sandAction(a,v){
  const q=ui.sand

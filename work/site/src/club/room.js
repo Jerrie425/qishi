@@ -2,7 +2,8 @@ import {travelControls,turnLine} from './travel-controls.js'
 import {isDice} from './dice.js'
 import {landed} from './flight.js'
 import QRCode from 'qrcode'
-import {cursor,updated} from '../room-updates.js'
+import {cursor,updated,actionSettled} from '../room-updates.js'
+import {noteSeatActivity} from '../room-creation.js'
 import {shareBase} from '../invite.js'
 import {$,$$,ui,btn,tool,val,icon,esc,db,api,me,fresh,active,disabled,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
 import {apply} from './themes.js'
@@ -240,9 +241,10 @@ function ingest(r,initial=false){
  const ended=old&&r.status==='ended'&&before.status!=='ended'
  const started=old&&before.status==='waiting'&&r.status==='playing'
  ui.r=r
- // A late vote response must not lock the new game or clear its next action.
- if(before?.status!==r.status&&(ui.pending?.op==='ready'||ui.pending?.op==='again'))ui.pending=false
+ if(started&&r.me>=0)noteSeatActivity()
  if(departure&&!sameSeat(departure))cancelDeparture()
+ if(!departure&&actionSettled(ui.pending,before,r))ui.pending=false
+ if(returning&&returning.game!==r.game&&r.status!=='waiting')returning=null
  if(!ui.sand&&(changed||started||initial||r.s.scoring))resetSelection()
  if(initial||!old||before.me!==r.me||before.status==='waiting'&&r.cfg.count!==before.cfg.count){
   ui.flip=r.cfg.kind==='chess'&&r.me===1;ui.manual=false;ui.zoom=false
@@ -377,6 +379,7 @@ async function leaveWaiting(x){
 }
 export async function change(op,args={}){
  const r=ui.r
+ if(returning&&r&&returning.game!==r.game)returning=null
  if(!r||departure||returning)return
  if(op==='again'||op==='leave')cancelReview()
  if(op==='leave'&&r.status==='ended'&&r.me>=0){
@@ -387,7 +390,7 @@ export async function change(op,args={}){
   let warning=''
   try{await api('leave',{...seatOf(r),cancelAgain:!!ui.pending||r.again.includes(r.me)},null,6000)}
   catch(e){if(![403,404,409].includes(e.status))warning='暂时无法确认再战状态，请联网后查看房间。'}
-  if(id===session)callbacks.closed?.(warning)
+  if(id===session&&returning===r)callbacks.closed?.(warning)
   return
  }
  if(op==='leave'&&(r.status==='waiting'||r.me===-1)){

@@ -23,10 +23,22 @@ module.exports=async function session(test,{bare=false,env={}}={}){
   const [out]=running
   const url='http://127.0.0.1:'+String(out).trim().split(' ').at(-1)
   const mobile=!!process.env.WK
-  browser=await (mobile?webkit:chromium).launch(mobile?{}:{channel:'chrome'})
+  browser=await (mobile?webkit:chromium).launch(mobile?{}:{channel:'chrome',args:['--mute-audio']})
   const errors=[]
   const make=async (phone=mobile)=>{
    const context=await browser.newContext({locale:'zh-CN',viewport:phone?{width:390,height:844}:{width:1360,height:840},isMobile:phone,hasTouch:phone})
+   await context.addInitScript(()=>{
+    if (!/^https?:$/.test(location.protocol))return
+    const prefs=JSON.parse(localStorage.getItem('prefs')||'{}')
+    localStorage.setItem('prefs',JSON.stringify({...prefs,muted:true}))
+    if(window.AudioNode&&window.AudioDestinationNode){
+     const connect=AudioNode.prototype.connect
+     AudioNode.prototype.connect=function(t,...args){
+      if(t instanceof AudioDestinationNode)return t
+      return connect.call(this,t,...args)
+     }
+    }
+   })
    const p=await context.newPage()
    p.setDefaultTimeout(7000)
    p.on('pageerror',e=>errors.push(e.message))

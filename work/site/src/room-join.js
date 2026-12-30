@@ -1,4 +1,4 @@
-import {beginSeatCheck,clearSeatCheck} from './room-creation.js'
+import {beginSeatCheck,clearSeatCheck,noteSeatActivity,seatActivity} from './room-creation.js'
 
 // A closed/replaced dialog no longer authorizes navigation, even when the
 // server has already accepted the request. Never send a second join or an
@@ -63,6 +63,7 @@ export async function joinRoom({api,params,op='join',form,current,prepare,refres
 // the board must only read a seat, even when Leave lost its response.
 export function showRoomURL(r){
  const watch=r.me==='watch'||r.me===-1
+ if(!watch&&r.status!=='ended')noteSeatActivity()
  history.replaceState({roomPage:r.code},'','?room='+r.code+(watch?'&watch=1':''))
 }
 export function restoringRoom(code){
@@ -76,11 +77,12 @@ export function seatOf({code,game,me,host,seatKey,rev}){
 // commit a result, and never replace an identity already in a live room.
 export async function redeemPlayer(api,form,pairCode){
  const db=localStorage,token=db.getItem('chess_token'),url=location.href
+ const activity=seatActivity()
  const ctrl=new AbortController(),cancel=()=>ctrl.abort()
  const current=()=>!ctrl.signal.aborted&&form.isConnected&&location.href===url&&db.getItem('chess_token')===token
  const check=async()=>{
   const seat=await api('who',{},ctrl.signal,6000)
-  if(seat.active)throw Error('当前棋手还有未结束的房间，请先返回原房间。')
+  if(seat.active||seatActivity()!==activity)throw Error('当前棋手可能有未结束的房间，请先确认原房间。')
  }
  window.addEventListener('pagehide',cancel,{once:true})
  try{

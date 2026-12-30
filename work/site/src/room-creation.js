@@ -1,6 +1,13 @@
 // The request identifier stays in memory. A tab only needs the submission time
 // to recheck the player's seat after a reload. Never store the room password.
 const pendingKey='chess_creating'
+// A document in the same browser can start or restore a seat while the
+// pairing tab is waiting for its last (possibly stale) identity lookup.
+const activityKey='chess_seat_activity'
+export const seatActivity=()=>localStorage.getItem(activityKey)
+export function noteSeatActivity(){
+ localStorage.setItem(activityKey,crypto.getRandomValues(new Uint32Array(4)).join('-'))
+}
 export function pendingSeat(){
  const t=Number(sessionStorage.getItem(pendingKey))
  return t&&Date.now()-t<60000?t:0
@@ -10,6 +17,7 @@ export function clearSeatCheck(stamp){
 }
 
 export function beginSeatCheck(){
+ noteSeatActivity()
  const stamp=Math.max(Date.now(),pendingSeat()+1)
  sessionStorage.setItem(pendingKey,String(stamp))
  return stamp

@@ -3,6 +3,35 @@ export function cursor(room){
  return {delta:{v:1,game:room.game,me:room.me,length:room.moves.length}}
 }
 
+// The long poll often acknowledges a write before its HTTP reply. A vote
+// by somebody else cannot unlock our toggle. A move, unlike a vote, is
+// bound to one exact position and cannot commit after a newer revision.
+export function actionSettled(request,before,next){
+ if(!request||!before||before.code!==next.code)return false
+ if(before.game!==next.game||before.status!==next.status||before.seatKey!==next.seatKey)return true
+ if(next.rev<=before.rev)return false
+ const p=before.me
+ switch(request.op){
+  case 'move':case 'undo':case 'draw':case 'mark':case 'resume':return true
+  case 'ready':return (before.players||before)[p]?.ready!==(next.players||next)[p]?.ready
+  case 'again':return before.again.includes(p)!==next.again.includes(p)
+  case 'confirm':return !next.s.scoring||next.confirmed.includes(p)
+  case 'reply':return !next.offer||!!next.offer.yes?.includes(p)
+  default:return false
+ }
+}
+
+// A delayed write reply must not move the displayed clock backwards
+// after a newer server update has already reached this browser.
+export function clockSamples(){
+ let newest=0
+ return (stamp,poll)=>{
+  if(!Number.isFinite(stamp)||stamp<=newest)return false
+  newest=stamp
+  return !poll
+ }
+}
+
 function merge(old,changes){
  const next={...old,...changes.set}
  for(const key of changes.drop||[])delete next[key]

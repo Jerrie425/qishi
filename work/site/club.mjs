@@ -5,7 +5,7 @@ import {openArchives} from './archives.mjs'
 import {randomUUID,randomInt,createHash} from 'node:crypto'
 import {validate,initial,play,key,rebuild,markDead,scored,timeout,rotate,protectedSeat,actionOf,names,undoCount,finalPosition} from './src/club/rules.js'
 import {retire} from './src/club/star.js'
-import {previous,remember,canWait,packet,sameAdmission,validAction,recordVote} from './room-updates.mjs'
+import {previous,remember,canWait,packet,sameAdmission,validAction,recordVote,inviteAgain,mayWithdraw} from './room-updates.mjs'
 import {batchAnalysis} from './analysis-batch.mjs'
 import {inspectPosition,clubEngine} from './club-engine.mjs'
 const now=()=>Date.now(),boot=now(),grace=120000
@@ -282,6 +282,7 @@ export function createClub(ctx){
     a.seatKey===transfer.watchKey&&a.transfer===transfer.id
    requireOk(cancelling||sameAdmission(r,a,p,admission(r,p,id),id),'对局或座位已变化，请重新确认',409)
    if(p<0){unregister(r,id);wake(r);return {left:true}}
+   requireOk(mayWithdraw(r,a,p),'再战邀请已变化，请重新确认',409)
    requireOk(r.status!=='playing'||protectedSeat(r.s,p),'请先结束当前对局')
    if(r.status==='waiting'){
     if(r.owner===id)forget(r)
@@ -336,7 +337,7 @@ export function createClub(ctx){
      arrange(cfg)
      delete r.creation
      Object.assign(r,roomState(cfg),{saved:false,keys:[]});unready(r)
-    }else r.again.push(p)
+    }else inviteAgain(r,p,a.rev)
    }else r.again=r.again.filter(q=>q!==p)
   }else requireOk(false,'本局已结束')
   persist(r,base);recordVote(r,op,p);return packet(r,id,a,view)
@@ -347,7 +348,7 @@ export function createClub(ctx){
   requireOk(row,'仅可访问本人已结束的对局',403)
   return {...JSON.parse(row.body),me:row.seat}
  }
- const {list:variations,change:changeLine}=ctx.lines
+ const {list:variations,change:changeLine,save:saveLine}=ctx.lines
  function variationMoves(h,moves,line){
   const keys=h.map(key)
   let result
@@ -408,9 +409,7 @@ export function createClub(ctx){
    variationMoves(history.slice(0,i+1),m,a.line)
    const line=m.map(actionOf),body=JSON.stringify(line),same=list.find(b=>JSON.stringify(b.line)===body)
    requireOk(same||list.length<12,'此处已存 12 条分支，请先移除一条')
-   const branch=same?.id||randomUUID(),label=ctx.lineLabel(a.label,same?.label||m[0].note+' · '+line.length+' 手')
-   sql('INSERT OR REPLACE INTO club_lines VALUES(?,?,?,?,?,?,?)').run(id,game,i,branch,label,body,now())
-   return {branch,branches:variations(id,game,i)}
+   return saveLine(id,game,i,same,a,line,m[0].note+' · '+line.length+' 手')
   }
   const deep=a.mode==='deep',dice=isDice(g.cfg.kind)
   const entry=(ply,variation)=>{

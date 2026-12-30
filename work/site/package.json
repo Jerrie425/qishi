@@ -1,6 +1,6 @@
 {
   "name": "xiangqi-friends",
-  "version": "4.1.5",
+  "version": "4.1.6",
   "description": "棋室 · 八款桌游的好友对局、沙盘与赛后复盘",
   "main": "server.mjs",
   "directories": {

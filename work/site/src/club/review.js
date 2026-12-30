@@ -1,5 +1,5 @@
 import {$,$$,ui,btn,tool,val,icon,esc,api,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,date,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
-import {loadReview,cancelReview,renameBranch} from '../history.js'
+import {loadReview,cancelReview,renameBranch,removePrivateLine} from '../history.js'
 import {blocked,runAnalysis,withProgress} from '../analysis-progress.js'
 import {apply} from './themes.js'
 import {side,summary,rebuild,actionOf,shorthand,finalPosition} from './rules.js'
@@ -369,8 +369,8 @@ export function reviewAction(a,x){
   case 'lineEval':return analyze('deep',x)
   case 'rename':stopAuto();return dialog('rename','重命名分支',`<form id="renameForm" data-ply="${i}" data-branch="${esc(x)}"><input name="label" maxlength="18" autofocus value="${esc(b.label)}" required><button class="btn primary wide" type="submit">保存</button></form>`)
   case 'remove':stopAuto();return confirmIt('删除分支','删除私人分支「'+esc(b.label)+'」？',async()=>{
-   v.branches[i]=(await api('deleteLine',{game:g.game,ply:i,branch:x})).branches
-   showReview()
+   await removePrivateLine(api,v,i,x)
+   if(v===ui.review&&v.i===i&&!ui.sand)showScores()
   },'删除',true)
  }
 }

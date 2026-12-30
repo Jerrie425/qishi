@@ -287,7 +287,7 @@ document.addEventListener('submit',e=>{
    if(f.id==='nameForm')await submitName(f)
    if(f.id==='joinForm')await enter(f.code.value,!!f.watch?.checked,f.password?.value||'')
    if(f.id==='redeemForm')await enterCode(f)
-   if(f.id==='lineForm'){await saveBranch(f.label.value);ui.review.tab='branches';showReview()}
+   if(f.id==='lineForm'&&await saveBranch(f)){ui.review.tab='branches';showReview()}
    if(f.id==='renameForm')await renameLine(f)
   }finally{if(t.isConnected)t.disabled=false}
  })

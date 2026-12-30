@@ -3,12 +3,36 @@ import assert from 'node:assert/strict'
 import {gzipSync} from 'node:zlib'
 import {DatabaseSync} from 'node:sqlite'
 import {join} from 'node:path'
-import {cursor,updated} from '../src/room-updates.js'
+import {cursor,updated,actionSettled,clockSamples} from '../src/room-updates.js'
 import {fixture,user} from './fixtures.mjs'
 import {defaults,key,play} from '../src/club/rules.js'
 import {paths} from '../src/club/star.js'
 import {hidden,pathsArmy} from '../src/club/army.js'
 import {parseMove} from '../src/rules.js'
+
+test('同步先于请求返回时，落子按局面解锁，准备与再战只按本人的表态解锁',()=>{
+ const before={status:'waiting',rev:4,me:0,players:[{ready:false},{ready:false}]}
+ const other={...before,rev:5,players:[{ready:false},{ready:true}]}
+ const own={...before,rev:5,players:[{ready:true},{ready:false}]}
+ assert.equal(actionSettled({op:'ready'},before,other),false)
+ assert.equal(actionSettled({op:'ready'},before,own),true)
+ assert.equal(actionSettled({op:'ready'},own,{...before,rev:6}),true)
+ const ended={...before,status:'ended',again:[]}
+ assert.equal(actionSettled({op:'again'},ended,{...ended,rev:5,again:[1]}),false)
+ assert.equal(actionSettled({op:'again'},ended,{...ended,rev:5,again:[0]}),true)
+ const game={status:'playing',rev:7,me:'red',code:'123456'}
+ assert.equal(actionSettled({op:'move'},game,{...game}),false)
+ assert.equal(actionSettled({op:'move'},game,{...game,rev:9}),true)
+ assert.equal(actionSettled({op:'move'},game,{...game,rev:9,code:'222333'}),false)
+})
+test('慢请求不能用过期服务器时间重设新棋钟',()=>{
+ const sample=clockSamples()
+ assert.equal(sample(501,false),true)
+ assert.equal(sample(511,true),false)
+ assert.equal(sample(507,false),false)
+ assert.equal(sample(511,false),false)
+ assert.equal(sample(512,false),true)
+})
 
 async function table(t,kind,count=2){
  const f=await fixture(t),tokens=Array.from({length:count+1},user),prefix=kind==='xiangqi'?'':'club.'

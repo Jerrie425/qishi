@@ -8,7 +8,7 @@ const {defaults,actionOf,games}=require('../../src/club/rules.js')
 const session=require('./session.cjs')
 const {tap,see,token,number,hold}=require('./requests.cjs')
 const archive=require('./branch-sample.cjs')
-async function run(kind){
+async function run(kind,checks){
  await session(async({make,url,dir})=>{
   const x=kind==='xiangqi',base=url+(x?'/xiangqi':'/'),pre=x?'':'club.'
   const lobby=x?'[data-a=create]':'.posters',waiting=x?'.roomCode':'.roomNumber'
@@ -73,6 +73,11 @@ async function run(kind){
    const selector=x?'#pairForm':'#redeemForm'
    await p.locator(selector+' input').fill(pairCode)
    await p.locator(selector+' [type=submit]').click()
+  }
+  if(checks){
+   await checks({kind,x,base,pre,lobby,waiting,playing,review,dir,api,check,home,create,start,end,pair})
+   assert.deepEqual(failures,[])
+   return
   }
   await check('关闭接续弹窗后开局，迟到的身份不能切走实战',async p=>{
    const original=await home(p),held=await hold(p,'pairRedeem',false)
@@ -269,8 +274,9 @@ async function run(kind){
   assert.deepEqual(failures,[])
  })
 }
-const kinds=process.argv.slice(2)
-;(async()=>{
+module.exports=run
+if(require.main===module)(async()=>{
+ const kinds=process.argv.slice(2)
  let failed=false
  for(const kind of kinds.length?kinds:games){
   try{await run(kind)}catch(e){failed=true;console.error(e)}
