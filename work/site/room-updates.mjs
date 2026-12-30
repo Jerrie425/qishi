@@ -61,3 +61,27 @@ export function sameAdmission(r,a,me,key,id){
   (a.host==null||a.host===(r.owner===id))&&
   (a.seatKey!=null?a.seatKey===key:r.owner===id||a.rev===r.rev)
 }
+
+// Only consecutive votes by other seats commute. A new game, a different
+// action (including leave/config), or a restarted server ends this window.
+const votes=new WeakMap()
+const voting=(r,op)=>op==='ready'&&r.status==='waiting'||op==='again'&&r.status==='ended'
+export function validAction(r,a,op,me,key,id){
+ if(a.game!=null&&a.game!==r.game)return false
+ if(!voting(r,op))return a.rev===r.rev
+ if(a.seatKey!=null&&!sameAdmission(r,a,me,key,id))return false
+ if(a.rev===r.rev)return true
+ const v=votes.get(r)
+ return v?.rev===r.rev&&v.game===r.game&&v.op===op&&Number.isSafeInteger(a.rev)&&
+  a.rev<r.rev&&a.rev>=(v.last.get(me)??v.base)
+}
+export function recordVote(r,op,me){
+ if(!voting(r,op)){votes.delete(r);return}
+ let v=votes.get(r)
+ if(v?.rev!==r.rev-1||v.game!==r.game||v.op!==op){
+  v={op,game:r.game,base:r.rev-1,last:new Map()}
+  votes.set(r,v)
+ }
+ v.rev=r.rev
+ v.last.set(me,r.rev)
+}

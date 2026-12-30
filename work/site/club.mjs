@@ -5,7 +5,7 @@ import {openArchives} from './archives.mjs'
 import {randomUUID,randomInt,createHash} from 'node:crypto'
 import {validate,initial,play,key,rebuild,markDead,scored,timeout,rotate,protectedSeat,actionOf,names,undoCount,finalPosition} from './src/club/rules.js'
 import {retire} from './src/club/star.js'
-import {previous,remember,canWait,packet,sameAdmission} from './room-updates.mjs'
+import {previous,remember,canWait,packet,sameAdmission,validAction,recordVote} from './room-updates.mjs'
 import {batchAnalysis} from './analysis-batch.mjs'
 import {inspectPosition,clubEngine} from './club-engine.mjs'
 const now=()=>Date.now(),boot=now(),grace=120000
@@ -131,10 +131,20 @@ export function createClub(ctx){
   }
  }
  const busy=(id,except)=>occupied(id,except)||legacyBusy(id)
+ function pendingRematch(id){
+  let pending
+  for(const r of rooms.values())if(r.status==='ended'&&r.again.includes(place(r,id))&&
+     (!pending||r.updated>pending.updated))pending=r
+  return pending
+ }
  function home(id){
   const current=busy(id)
   const data={active:current?.code||'',kind:current?(current.cfg.kind||'xiangqi'):'',stats:archive.stats(id)}
-  if(!current&&ctx.pendingRematch(id))data.pendingRematch=true
+  const pending=!current&&ctx.pendingRematch(id)
+  if(pending){
+   data.pendingRematch=true
+   data.rematch={kind:pending.cfg.kind||'xiangqi',code:pending.code}
+  }
   return data
  }
  function create(id,a){
@@ -278,12 +288,12 @@ export function createClub(ctx){
     else {removeUser(r,id);persist(r)}
    }else {
     online.delete(r.code+id)
-    if(r.again.includes(p)){r.again=r.again.filter(i=>i!==p);persist(r)}
+    if(r.again.includes(p)||a.cancelAgain===true){r.again=r.again.filter(i=>i!==p);persist(r)}
    }
    return {left:true}
   }
   requireOk(p>=0,'观战席不能操作对局',403)
-  requireOk(r.rev===a.rev&&(a.game==null||r.game===a.game),'棋局已更新，请同步后重试',409)
+  requireOk(validAction(r,a,op,p,admission(r,p,id),id),'棋局已更新，请同步后重试',409)
   const base=previous(r,op)
   if(op==='kickWatch'&&id===r.owner){
    const v=viewers(r).find(v=>v.key===a.key)
@@ -329,7 +339,7 @@ export function createClub(ctx){
     }else r.again.push(p)
    }else r.again=r.again.filter(q=>q!==p)
   }else requireOk(false,'本局已结束')
-  persist(r,base);return packet(r,id,a,view)
+  persist(r,base);recordVote(r,op,p);return packet(r,id,a,view)
  }
  function gameFor(id,game){
   requireOk(typeof game==='string','找不到棋谱')
@@ -337,10 +347,7 @@ export function createClub(ctx){
   requireOk(row,'仅可访问本人已结束的对局',403)
   return {...JSON.parse(row.body),me:row.seat}
  }
- function variations(id,game,ply){
-  const list=sql('SELECT branch AS id,label,body FROM club_lines WHERE owner=? AND game=? AND ply=? ORDER BY stamp DESC,rowid DESC').all(id,game,ply)
-  return list.map(({body,...item})=>({...item,line:JSON.parse(body)}))
- }
+ const {list:variations,change:changeLine}=ctx.lines
  function variationMoves(h,moves,line){
   const keys=h.map(key)
   let result
@@ -392,9 +399,7 @@ export function createClub(ctx){
   const list=variations(id,game,i),v=list.find(t=>t.id===a.branch)
   if(op==='deleteLine'||op==='renameLine'){
    requireOk(v,'找不到这条分支')
-   if(op==='deleteLine')sql('DELETE FROM club_lines WHERE owner=? AND game=? AND ply=? AND branch=?').run(id,game,i,v.id)
-   else sql('UPDATE club_lines SET label=? WHERE owner=? AND game=? AND ply=? AND branch=?').run(ctx.lineLabel(a.label,v.label),id,game,i,v.id)
-   return {branches:variations(id,game,i)}
+   return changeLine(id,game,i,v,a,op==='deleteLine')
   }
   const history=replay(g),isFinal=ply=>finalPosition(g,ply)
   if(op==='saveLine'){
@@ -471,5 +476,5 @@ export function createClub(ctx){
  setInterval(()=>{
   for(const r of rooms.values())if(r.status!=='playing'&&now()-r.updated>(r.status==='waiting'?3600000:7200000))forget(r)
  },60000).unref()
- return {handle,occupied,archive,view,has:code=>rooms.has(code)}
+ return {handle,occupied,pendingRematch,archive,view,has:code=>rooms.has(code)}
 }

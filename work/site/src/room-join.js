@@ -71,3 +71,49 @@ export function restoringRoom(code){
 export function seatOf({code,game,me,host,seatKey,rev}){
  return {code,game,me,host,seatKey,rev}
 }
+
+// Pairing changes localStorage for every tab. Only the still-open form may
+// commit a result, and never replace an identity already in a live room.
+export async function redeemPlayer(api,form,pairCode){
+ const db=localStorage,token=db.getItem('chess_token'),url=location.href
+ const ctrl=new AbortController(),cancel=()=>ctrl.abort()
+ const current=()=>!ctrl.signal.aborted&&form.isConnected&&location.href===url&&db.getItem('chess_token')===token
+ const check=async()=>{
+  const seat=await api('who',{},ctrl.signal,6000)
+  if(seat.active)throw Error('当前棋手还有未结束的房间，请先返回原房间。')
+ }
+ window.addEventListener('pagehide',cancel,{once:true})
+ try{
+  if(db.getItem('chess_name'))await check()
+  if(!current())return
+  const value=await api('pairRedeem',{pairCode},ctrl.signal)
+  if(!current())return
+  // Another window may have taken a seat while the reply was in flight.
+  await check()
+  if(!current())return
+  clearSeatCheck();sessionStorage.removeItem('room')
+  db.setItem('chess_name',value.name);db.setItem('chess_seal',String(value.icon))
+  db.setItem('chess_token',value.device)
+  return value
+ }catch(e){
+  if(current())throw e
+ }finally{window.removeEventListener('pagehide',cancel)}
+}
+export function resumePlayer(value){
+ location.replace((value.kind==='xiangqi'?'/xiangqi':'/')+'?resume='+value.active)
+}
+
+
+// A rematch can finish after the player has opened a review. Refresh the
+// hall when mounted, but never navigate on behalf of a late vote.
+export async function submitVote(api,op,r,refresh){
+ const stamp=op==='again'?beginSeatCheck():0
+ try{
+  const data=await api(op,seatOf(r),null,op==='ready'?10000:35000)
+  if(stamp)clearSeatCheck(stamp)
+  return data
+ }catch(e){
+  if(stamp&&e.status&&e.status<500&&e.status!==408)clearSeatCheck(stamp)
+  throw e
+ }finally{if(stamp)refresh()}
+}

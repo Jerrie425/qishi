@@ -26,18 +26,19 @@ function reset(){
 }
 function toHall(message='',known=null){
  reset()
- if(known)ui.home={active:known.active,kind:known.kind,stats:{}}
+ if(known)ui.home={active:known.active,kind:known.kind,rematch:known.rematch,stats:{}}
  hall();atmosphere()
  if(message)toast(message)
  fetchHome().catch(fail)
 }
 function records(k='all',keep=false){
+ if(!keep)ui.nameFilter=ui.outcome=ui.date=''
  reset();atmosphere()
  return historyPage(k,keep).then(()=>atmosphere())
 }
 function back(){
  if(ui.edit&&ui.r){enterRoom(ui.r);return}
- if(ui.page==='review')return records(ui.gameFilter,true)
+ if(ui.page==='review')return ui.review?.fromHistory?records(ui.gameFilter,true):records()
  if(ui.page==='room'){
   if(ui.r.status==='playing'&&ui.r.me>=0&&!ui.r.s.out?.includes(ui.r.me))
    return confirmIt('暂回棋室','对局仍在进行，计时继续。可从首页返回本局。',()=>toHall(),'回棋室')
@@ -55,7 +56,7 @@ async function checkSeat(code,k,confirm=false){
  const data=await refreshHall(()=>api('who',{resume:code},null,6000))
  if(n!==ui.joining||ui.page!=='hall'||ui.modal)return
  if(!data){toast('暂时无法确认棋位，请联网后重试');return}
- if(!data.active){
+ if(!data.active&&(k||!data.rematch)){
   if(k)startConfig(k)
   else toast('房间已关闭或你已离开，可以创建新房间。')
   return
@@ -64,8 +65,8 @@ async function checkSeat(code,k,confirm=false){
   const text='你在 '+names[data.kind]+' '+human(data.active)+' 号房。创建新房间前，需要先离开或结束原对局。'
   return confirmIt('有一间未结束的房间',text,()=>checkSeat(data.active,k),'返回原房间')
  }
- if(data.active!==code||data.room?.code!==code){toast('棋位已变化，请从大厅重新进入。');return}
- if(data.kind==='xiangqi'){location.assign('/xiangqi?resume='+code);return}
+ if((data.active||data.rematch?.code)!==code||data.room?.code!==code){toast('棋位已变化，请从大厅重新进入。');return}
+ if((data.kind||data.rematch?.kind)==='xiangqi'){location.assign('/xiangqi?resume='+code);return}
  enterRoom(data.room)
 }
 function choose(k){
@@ -154,7 +155,7 @@ async function handle(a,x,el){
  if(a==='back')return back()
  if(a==='choose')return withName(()=>choose(x))
  if(a==='checkRoom')return refreshHall()
- if(a==='resume'&&ui.home?.active)return checkSeat(ui.home.active)
+ if(a==='resume'&&ui.home)return checkSeat(ui.home.active||ui.home.rematch?.code)
  if(a==='join')return withName(()=>joinDialog())
  if(a==='profile')return profile()
  if(a==='editName')return nameDialog(()=>profile())
@@ -353,7 +354,7 @@ async function boot(){
  const resume=params.get('resume')
  if(!code&&resume&&getName()){
   const data=await api('who',{resume},null,6000)
-  if(data.room?.code===resume&&data.kind!=='xiangqi')return enterRoom(data.room)
+  if(data.room?.code===resume&&(data.kind||data.rematch?.kind)!=='xiangqi')return enterRoom(data.room)
   return toHall('原棋位已变化，请查看大厅。',data)
  }
  if(!code&&game&&pendingSeat())return toHall()

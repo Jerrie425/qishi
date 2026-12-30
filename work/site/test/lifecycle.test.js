@@ -190,3 +190,100 @@ for(const kind of ['star','army']){
   assert.ok(values[0].pv.length)
  })
 }
+
+for(const [kind,count] of [['xiangqi',2],['gobang',2],['go',2],['chess',2],['star',6],['army',4],['flight',4],['estate',4]]){
+ test(kind+' · '+count+' 人从同一版本并发准备、再战，只开一局',async t=>{
+  const {read,call,act}=await table(t,kind,count)
+  const seats=Array.from({length:count},(_,p)=>p)
+  const batch=async op=>{
+   const before=await Promise.all(seats.map(read))
+   assert.equal(new Set(before.map(r=>r.rev)).size,1)
+   await Promise.all(before.map((r,i)=>call(i,op,snapshot(r))))
+   await call(0,op,snapshot(before[0]),409)
+   const after=await Promise.all(seats.map(read))
+   assert.equal(new Set(after.map(r=>r.game)).size,1)
+   assert.equal(after[0].rev,before[0].rev+count)
+   return after[0]
+  }
+  const game=await batch('ready')
+  assert.equal(game.status,'playing')
+  for(const p of kind==='army'?[1,3]:seats.slice(1))await act(p,'resign')
+  assert.equal((await read(0)).status,'ended')
+  const next=await batch('again')
+  assert.equal(next.status,'waiting')
+  assert.notEqual(next.game,game.game)
+  assert.equal((await batch('ready')).status,'playing')
+ })
+}
+for(const kind of ['xiangqi','gobang']){
+ test(kind+' · 同座重复投票、改设置、重新入座或撤回后，拒绝旧版本',async t=>{
+  const {read,act,call,cfg,enter}=await table(t,kind)
+  const old=snapshot(await read(1))
+  await act(0,'config',{cfg:{...cfg,watch:false}})
+  await act(0,'ready')
+  await call(1,'ready',old,409)
+  const left=snapshot(await read(1))
+  await call(1,'leave',left);await enter(1)
+  const first=snapshot(await read(0))
+  await call(0,'ready',first)
+  await call(0,'ready',first,409)
+  await call(1,'ready',{...left,rev:first.rev},409)
+  await act(1,'ready')
+  await act(1,'resign')
+  const end=snapshot(await read(0))
+  await call(0,'leave',{...end,cancelAgain:true})
+  await act(1,'again')
+  await call(0,'again',end,409)
+  assert.equal((await read(0)).status,'ended')
+ })
+ test(kind+' · 从复盘回大厅能找回待确认再战，别人无权读取，接受后入口转为新局',async t=>{
+  const {read,act,call,start,rpc,ids,code}=await table(t,kind)
+  await start();await act(1,'resign')
+  const old=snapshot(await read(0))
+  await act(0,'again')
+  await call(0,'review',{game:old.game})
+  for(const op of ['who','club.home']){
+   const d=await rpc(op,{},200,ids[0])
+   assert.equal(d.active,'')
+   assert.equal(d.pendingRematch,true)
+   assert.deepEqual(d.rematch,{kind,code})
+   assert.equal((await rpc(op,{},200,ids[1])).rematch,undefined)
+  }
+  assert.equal((await rpc('who',{resume:code},200,ids[0])).room.game,old.game)
+  for(const token of ids.slice(1))assert.equal((await rpc('who',{resume:code},200,token)).room,undefined)
+  await act(1,'again')
+  await call(0,'leave',{...old,cancelAgain:true},409)
+  const next=await rpc('who',{resume:code},200,ids[0])
+  assert.equal(next.active,code);assert.equal(next.room.status,'waiting')
+  assert.equal(next.rematch,undefined)
+ })
+}
+
+
+for(const kind of ['xiangqi','gobang']){
+ test(kind+' · 反序改名、连续改名及另一台设备的过期修改均不覆盖新名，重启后也有效',async t=>{
+  const {start,read,act,call,stop,restart}=await table(t,kind)
+  await start()
+  await act(0,'move',kind==='xiangqi'?parseMove('h2e2'):{move:{to:112}})
+  await act(1,'resign')
+  const game=(await read(0)).game
+  const {branch}=await call(0,'saveLine',{game,ply:0,line:[kind==='xiangqi'?parseMove('b0c2'):{to:99}]})
+  const writer='1'.repeat(32),other='2'.repeat(32)
+  const rename=(label,n,base='',status=200,editor=writer)=>call(0,'renameLine',{game,ply:0,branch,label,base,edit:editor+'.'+n},status)
+  const current=async()=>(await call(0,'review',{game})).branches[0][0]
+  await rename('第二次',2)
+  await stop();await restart()
+  await rename('第一次',1,'',409)
+  assert.equal((await current()).label,'第二次')
+  await rename('第三次',3)
+  await rename('第四次',4)
+  const v=await current()
+  assert.equal(v.label,'第四次')
+  await rename('旧窗口',1,'',409,other)
+  await rename('另一台设备',2,v.version,200,other)
+  await rename('旧改名',5,v.version,409)
+  assert.equal((await current()).label,'另一台设备')
+  await call(0,'deleteLine',{game,ply:0,branch})
+  await rename('不能复活',6,v.version,400)
+ })
+}

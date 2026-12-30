@@ -1,7 +1,7 @@
-import {joinRoom,showRoomURL,restoringRoom,seatOf} from './room-join.js'
+import {joinRoom,showRoomURL,restoringRoom,seatOf,submitVote,redeemPlayer,resumePlayer} from './room-join.js'
 import {createRoom,lobbyLookup,pendingSeat,clearSeatCheck,saveRoomEdit,settingsChanged} from './room-creation.js'
 import {cursor,updated} from './room-updates.js'
-import {pager,recordsLoader,loadReview,cancelReview} from './history.js'
+import {pager,recordsLoader,loadReview,cancelReview,renameBranch} from './history.js'
 import {blocked,analysisError,runAnalysis,withProgress} from './analysis-progress.js'
 import {localPage as isHostMac,shareBase} from './invite.js'
 import {media,paced,actionStart} from './traffic.js'
@@ -33,7 +33,7 @@ const brand='<span role="img" aria-label="象棋" class="brand brushmark"><img s
 document.addEventListener('load',event=>{
  if(event.target.matches?.('.brushmark img'))event.target.parentNode?.classList.add('painted')
 },true)
-let page='entry',room=null,active='',cfg,editing=false,modalKind='',sand=null,review=null,filter='',dateFilter='',nameFilter='',animating=false
+let page='entry',room=null,active='',rematch=null,cfg,editing=false,modalKind='',sand=null,review=null,filter='',dateFilter='',nameFilter='',animating=false
 let analysisCtrl
 let syncId=0,pollCtrl=null,serverDelta=0,netError=false,pending=false,analysisCycle=0,auto=0,toastTimer,dialogOk=null,moveToken=0,recentSync=0
 let inviteOrigin='',lastOriginAt=0,watchArg=new URLSearchParams(location.search).get('watch')==='1'
@@ -130,36 +130,37 @@ function entry(){
 function showActive(uncertain=false){
  const slot=$('#activeGame')
  if(!slot)return
- const state=active||(uncertain?'retry':pendingSeat()?'pending':'empty')
+ const state=active||(rematch?'again'+rematch.code:uncertain?'retry':pendingSeat()?'pending':'empty')
  if(slot.dataset.state===state)return
  slot.dataset.state=state
  const entry=active?btn('resume','回到对局 · '+roomText(active),'gold primary','board'):
+  rematch?btn('resume','等待再战 · '+roomText(rematch.code),'gold primary','board'):
   uncertain?btn('checkRoom','房间状态待确认 · 重试','outline primary'):
   pendingSeat()?btn('checkRoom','正在核实房间状态…','outline primary'):''
  slot.innerHTML=entry
  const create=$('[data-a=create]')
- create.className=(active?'outline':'gold')+' primary'
+ create.className=(active||rematch?'outline':'gold')+' primary'
 }
 function updateActive(data){
- active=data.active
+ active=data.active;rematch=data.rematch
  if(sessionStorage.getItem('room')!==active)sessionStorage.removeItem('room')
  showActive()
 }
 const checkActive=lobbyLookup(()=>api('who',{},null,6000),updateActive,()=>showActive(true))
 function refreshLobby(lookup){if(page==='lobby')return checkActive($('#activeGame'),lookup)}
 async function resumeSeat(create=false){
- const code=active,intent=++joining
+ const code=active||!create&&rematch?.code,intent=++joining
  if(!code){if(create)openConfig();return}
  const data=await refreshLobby(()=>api('who',{resume:code},null,6000))
  if(page!=='lobby'||modalKind||intent!==joining)return
  if(!data){toast('暂时无法确认棋位，请联网后重试');return}
- if(!data.active){
+ if(!data.active&&(create||!data.rematch)){
   if(create)openConfig()
   else toast('房间已关闭或你已离开，可以创建新房间。')
   return
  }
- if(data.active!==code||data.room?.code!==code){toast('棋位已变化，请从大厅重新进入。');return}
- if(data.kind!=='xiangqi'){location.assign('/?resume='+code);return}
+ if((data.active||data.rematch?.code)!==code||data.room?.code!==code){toast('棋位已变化，请从大厅重新进入。');return}
+ if((data.kind||data.rematch?.kind)!=='xiangqi'){location.assign('/?resume='+code);return}
  bindRoom(data.room)
 }
 function lobby(known){
@@ -227,7 +228,7 @@ async function boot(fresh=false){
   const prev=new URLSearchParams(location.search).get('resume')||sessionStorage.getItem('room')
   const who=await api('who',prev?{resume:prev}:{},null,6000);active=who.active
   if(active)clearSeatCheck()
-  if(prev&&who.room?.code===prev&&who.kind==='xiangqi'){bindRoom(who.room);return}
+  if(prev&&who.room?.code===prev&&(who.kind||who.rematch?.kind)==='xiangqi'){bindRoom(who.room);return}
   if(!active&&!pendingSeat()&&new URLSearchParams(location.search).has('setup')){history.replaceState(null,'',location.pathname);openConfig();return}
   return lobby(pendingSeat()&&!active?null:who)
  }catch(e){toast(e.message)}
@@ -264,8 +265,9 @@ async function profile(){
  <div class="recent">${s.total?'近 '+s.recent.length+' 局　'+s.recent.map(v=>'<i class="'+(v==='胜'?'good':v==='负'?'bad':'')+'">'+v+'</i>').join(''):'下一盘棋后，这里会显示近期战绩。'}</div>`
 }
 async function issuePair(){
+ const opener=$('[data-a=pairOut]')
  const {pairCode,until}=await api('pairIssue',{name:getName(),icon:myIcon()})
- if(!room&&modalKind!=='profile')return
+ if(!opener?.isConnected)return
  modal('pairOut','换设备接续',`<p>在另一台设备打开棋室，选择「从另一台设备接续」，输入以下接续码。</p>
  <strong class="pairCode">${pairCode.slice(0,5)} ${pairCode.slice(5)}</strong>
  <p id="pairLeft"></p><p class="warnLine">仅在你自己的设备上输入。持码者可以使用你的棋位，查看你的全部棋谱。</p>
@@ -286,15 +288,13 @@ function showPair(){
  <button class="primary gold" type="submit">接续到本机</button></form>`)
  $('#pairInput').focus()
 }
-async function adopt(code){
- const value=await api('pairRedeem',{pairCode:code})
- identity=value.device
- db.setItem('chess_token',identity);db.setItem('chess_name',value.name);db.setItem('chess_seal',value.icon)
- active=value.active;clearSeatCheck();closeModal()
- codeArg='';watchArg=false;sessionStorage.removeItem('room')
- lobby(value)
- if(active)await join(active)
- toast('已接续棋手 '+value.name)
+async function adopt(form){
+ const value=await redeemPlayer(api,form,$('#pairInput').value)
+ if(!value)return
+ identity=value.device;active=value.active;rematch=null;closeModal()
+ if(active&&!watchArg)return resumePlayer(value)
+ if(codeArg)return boot(true)
+ lobby();toast('已接续棋手 '+value.name)
 }
 function roomOptions(){
  const option=(id,label,state,help)=>`<label class="prefSwitch"><span>${label}<small>${help}</small></span><input type="checkbox" class="switch" id="${id}" ${state?'checked':''}></label>`
@@ -419,6 +419,7 @@ function endRoom(id,code,message=''){
 // Watching never claims or releases the player's own seat.
 function rememberSeat(r){
  if(r.me==='watch')return
+ rematch=null
  if(r.status!=='ended'){
   active=r.code
   sessionStorage.setItem('room',r.code)
@@ -587,6 +588,8 @@ function receive(r){
  if(!room||room.code!==r.code||r.rev<room.rev)return
  if(r.rev===room.rev&&r.seatKey===room.seatKey){syncPresence(r);return}
  const old=room;room=r;rememberSeat(r)
+ // A poll can open the next board before Ready or Again replies.
+ if(old.status!==r.status&&(pending?.op==='ready'||pending?.op==='again'))pending=false
  const newMove=old.game===r.game&&old.moves.length+1===r.moves.length
  const ended=r.status==='ended'&&old.status!=='ended'
  const prev=pendingMove,confirmed=newMove&&prev?.game===r.game&&prev.rev===old.rev&&prev.latest.fen===r.moves.at(-1).fen
@@ -621,22 +624,23 @@ function receive(r){
 async function sendAction(op,extra={}){
  if(pending||!room||exitIntent)return
  if(op==='again')cancelReview()
- pending=true
+ const request=pending={op}
  const {code,game,rev}=room,id=syncId
  try{
-  const data=await api(op,{code,rev,...cursor(room),...extra},null,op==='ready'?10000:35000)
-  if(!current(id,code)||room.game!==game)return
+  const data=op==='again'||op==='ready'?await submitVote(api,op,room,refreshLobby):
+   await api(op,{code,rev,...cursor(room),...extra})
+  if(pending!==request||!current(id,code)||room.game!==game)return
   if(data.delta){
    const next=updated(room,data.delta)
    if(!next)await resync()
    else if(next!==room)receive(next)
   }else if(data.room)receive(data.room)
  }catch(e){
-  if(!current(id,code))return
+  if(pending!==request||!current(id,code))return
   if(!exitIntent)toast(e.message)
   await resync()
  }finally{
-  if(current(id,code)){
+  if(pending===request&&current(id,code)){
    pending=false
    if(exitIntent?.phase==='queued')commitExit(exitIntent)
   }
@@ -807,6 +811,7 @@ async function saveLine(){
 const dateLabel=t=>{let d=new Date(t);return d.getFullYear()+'-'+human(d.getMonth()+1)+'-'+human(d.getDate())}
 const timeLabel=t=>human(new Date(t).getHours())+':'+human(new Date(t).getMinutes())
 async function historyView(keep=false){
+ if(!keep)nameFilter=filter=dateFilter=''
  review?.branchCtrl?.abort();closeModal();stopPoll();room=null;review=null;history.replaceState(null,'',location.pathname)
  go('history');header('历史记录','返回大厅')
  main.innerHTML=`<section class="panel archives enter"><div class="titlebar"><h2>历史记录</h2><small id="gameCount"></small></div>
@@ -827,13 +832,14 @@ function showHistory(target='reset',delay=0){
  return loadRecords({kind:'xiangqi',q:nameFilter,date:dateFilter,outcome:filter},target,delay)
 }
 async function openReview(id){
+ const fromHistory=page==='history'
  const data=await loadReview(api,id)
  if(!data)return
  closeModal();clearFx();stopPoll();room=null
  history.replaceState(null,'',location.pathname+'?review='+encodeURIComponent(id))
  go('review')
  const cache={quick:{},deep:{}}
- review={...data,i:0,cache,mode:'quick',values:cache.quick,branches:data.branches||{},branchValues:{},rated:{},flip:data.game.me==='black',working:false,analysing:false,failed:false}
+ review={...data,fromHistory,i:0,cache,mode:'quick',values:cache.quick,branches:data.branches||{},branchValues:{},rated:{},flip:data.game.me==='black',working:false,analysing:false,failed:false}
  header('历史记录　/　复盘分析','历史记录')
  drawReview()
  if(blocked(review.engine))await analyse(true)
@@ -939,9 +945,15 @@ function resetBranches(r,ply,list){
  else delete r.lines[ply]
  delete r.branchValues[ply]
 }
-async function changeBranch(action,branch,label){
+async function renameLine(form){
+ const r=review
+ if(!await renameBranch(api,r,form,$('#branchName').value)||r!==review||r.i!==Number(form.dataset.ply))return
+ if(form.isConnected){closeModal();listBranches()}
+ else if(modalKind==='branches')listBranches()
+}
+async function deleteBranch(branch){
  const r=review,ply=r.i
- const answer=await api(action,{game:r.game.game,ply,branch,label})
+ const answer=await api('deleteLine',{game:r.game.game,ply,branch})
  if(r!==review)return
  resetBranches(r,ply,answer.branches)
  closeModal();drawReview()
@@ -1129,7 +1141,7 @@ async function returnToLobby(){
  if(warning)toast(warning,4500)
 }
 async function leaveRoom(){
- if(page==='review')return historyView(true)
+ if(page==='review')return historyView(review?.fromHistory)
  if(page==='config'&&editing){editing=false;go('room');drawRoom();return}
  if(page==='room'&&(spectating()||room.status==='waiting'))return requestExit()
  if(page==='room'&&room.status==='playing'){
@@ -1272,11 +1284,11 @@ async function doAction(a,v,el){
   case 'branch':sandbox('saved',Number(v||0));break
   case 'labelBranch':{
    const item=review.branches[review.i][+v]
-   modal('labelBranch','分支改名',`<form id="renameLineForm" data-branch="${esc(item.id)}"><input id="branchName" aria-label="分支名称" maxlength="18" value="${esc(item.label)}" required><button class="primary gold" type="submit">保存名称</button></form>`);break
+   modal('labelBranch','分支改名',`<form id="renameLineForm" data-ply="${review.i}" data-branch="${esc(item.id)}"><input id="branchName" aria-label="分支名称" maxlength="18" value="${esc(item.label)}" required><button class="primary gold" type="submit">保存名称</button></form>`);break
   }
   case 'dropBranch':{
    const item=review.branches[review.i][+v]
-   ask('删除分支？','将从本局面移除「'+esc(item.label)+'」。','删除',()=>changeBranch('deleteLine',item.id));break
+   ask('删除分支？','将从本局面移除「'+esc(item.label)+'」。','删除',()=>deleteBranch(item.id));break
   }
 
   case 'tryBest':sandbox('best');break
@@ -1318,9 +1330,9 @@ document.addEventListener('submit',async e=>{
    const fresh=!getName()
    db.setItem('chess_name',n);db.setItem('chess_seal',tempSeal);closeModal();sound('clack',.43);await boot(fresh)
   }else if(e.target.id==='joinForm')await join($('#inviteCode').value.trim(),joinWatch,$('#entryPass').value)
-  else if(e.target.id==='pairForm')await adopt($('#pairInput').value)
+  else if(e.target.id==='pairForm')await adopt(e.target)
   else if(e.target.id==='extraForm')saveRoomOptions()
-  else if(e.target.id==='renameLineForm'){await changeBranch('renameLine',e.target.dataset.branch,$('#branchName').value)}
+  else if(e.target.id==='renameLineForm')await renameLine(e.target)
 
  }catch(e){toast(e.message)}finally{if(sub.isConnected)sub.disabled=false}
 })

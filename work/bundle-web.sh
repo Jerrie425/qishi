@@ -14,7 +14,7 @@ npm run build
   done
 } > public/license.txt
 cat > BUILD.txt <<'END'
-棋室 4.1.4
+棋室 4.1.5
 Use Node.js 24+ with npm. From this directory run
     npm ci
     npx --no-install esbuild src/main.js --bundle --target=es2020 --format=esm --outfile=public/app.js --minify

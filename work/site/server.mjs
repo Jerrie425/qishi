@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url'
 import {readFileSync,readdirSync,mkdirSync} from 'node:fs'
 import {resolve,join,extname} from 'node:path'
 import {setup,play,opp,adjudicate} from './src/rules.js'
-import {previous,remember,canWait,packet,sameAdmission} from './room-updates.mjs'
+import {previous,remember,canWait,packet,sameAdmission,validAction,recordVote} from './room-updates.mjs'
 import {batchAnalysis} from './analysis-batch.mjs'
 import {evaluate,closeEngine,pikafish} from './engine.mjs'
 const version=JSON.parse(readFileSync(new URL('./package.json',import.meta.url),'utf8')).version
@@ -26,6 +26,7 @@ CREATE INDEX IF NOT EXISTS gr ON games(red,stamp);CREATE INDEX IF NOT EXISTS gb 
 CREATE TABLE IF NOT EXISTS analysis(f TEXT PRIMARY KEY,body TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(owner TEXT, game TEXT, ply INTEGER, body TEXT, PRIMARY KEY(owner,game,ply));
 CREATE TABLE IF NOT EXISTS variations(owner TEXT,game TEXT,ply INTEGER,branch TEXT,label TEXT,body TEXT,stamp INTEGER,PRIMARY KEY(owner,game,ply,branch));
+CREATE TABLE IF NOT EXISTS line_edits(owner TEXT,game TEXT,ply INTEGER,branch TEXT,version TEXT NOT NULL,PRIMARY KEY(owner,game,ply,branch));
 CREATE TABLE IF NOT EXISTS devices(device TEXT PRIMARY KEY,owner TEXT NOT NULL,created INTEGER);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);`)
 if(!db.prepare("SELECT v FROM meta WHERE k='branches-v2'").get())db.exec(`BEGIN;
@@ -178,7 +179,7 @@ function action(r,id,a){
  const c=sideOf(r,id)
  if(!c)invalid('你还没入座',403)
  if(a.op==='leave'){leave(r,id,a.cancelAgain===true);return {left:true}}
- if(r.rev!==a.rev||a.game!=null&&r.game!==a.game)invalid('棋局已更新，请同步后重试',409)
+ if(!validAction(r,a,a.op,c,admission(r,c,id),id))invalid('棋局已更新，请同步后重试',409)
  const base=previous(r,a.op)
  if(r.status==='waiting'){
   if(a.op==='config'&&r.owner===id){
@@ -241,7 +242,7 @@ function action(r,id,a){
    r.game=randomUUID();r.status='waiting';r.moves=[];r.turn='red';r.left=null;r.result=null;r.ended=null;r.reply=null;r.again=[];r.started=null;r.since=null;r.initial=null
   }
  }else invalid('本局已结束')
- persist(r,base);return packet(r,id,a,view)
+ persist(r,base);recordVote(r,a.op,c);return packet(r,id,a,view)
 }
 function gameFor(id,game){
  if(typeof game!=='string')invalid('棋局不存在')
@@ -249,10 +250,39 @@ function gameFor(id,game){
  if(!data)invalid('仅可访问本人已结束的对局',403)
  return {...JSON.parse(data.body),me:data.red===id?'red':'black'}
 }
-function variations(id,game,ply){
- const rows=sql('SELECT branch,label,body FROM variations WHERE owner=? AND game=? AND ply=? ORDER BY stamp DESC,rowid DESC').all(id,game,ply)
- return rows.map(({branch,label,body})=>({id:branch,label,line:JSON.parse(body)}))
+// Both archives have the same private branch structure. Keep the edit order
+// independent of the display order and preserve it across server restarts.
+function branchStore(table){
+ const list=(id,game,ply)=>sql(`SELECT branch AS id,label,body,coalesce(version,'') AS version
+  FROM ${table} AS b LEFT JOIN line_edits USING(owner,game,ply,branch)
+  WHERE owner=? AND game=? AND ply=? ORDER BY b.stamp DESC,b.rowid DESC`).all(id,game,ply)
+  .map(({body,...item})=>({...item,line:JSON.parse(body)}))
+ function change(id,game,ply,v,a,remove){
+  const key=[id,game,ply,v.id],edit=a.edit??''
+  if(!remove){
+   if(edit!==''&&(typeof edit!=='string'||!/^[a-f0-9]{32}\.[1-9]\d{0,12}$/.test(edit)))invalid('无效的改名序号')
+   // A second edit from this page may be in flight before the first returns.
+   // Another page or device must have seen the latest committed version.
+   const same=v.version&&edit.slice(0,33)===v.version.slice(0,33)
+   if(same?Number(edit.slice(33))<=Number(v.version.slice(33)):(a.base??'')!==v.version||!edit&&v.version)
+    invalid('分支名称已更新，请重新打开复盘后再改名',409)
+  }
+  db.exec('BEGIN IMMEDIATE')
+  try{
+   if(remove){
+    sql(`DELETE FROM ${table} WHERE owner=? AND game=? AND ply=? AND branch=?`).run(...key)
+    sql('DELETE FROM line_edits WHERE owner=? AND game=? AND ply=? AND branch=?').run(...key)
+   }else{
+    sql(`UPDATE ${table} SET label=? WHERE owner=? AND game=? AND ply=? AND branch=?`).run(lineLabel(a.label,v.label),...key)
+    if(edit)sql('INSERT OR REPLACE INTO line_edits VALUES(?,?,?,?,?)').run(...key,edit)
+   }
+   db.exec('COMMIT')
+  }catch(e){db.exec('ROLLBACK');throw e}
+  return {branches:list(id,game,ply)}
+ }
+ return {list,change}
 }
+const {list:variations,change:changeLine}=branchStore('variations')
 function variationsFor(id,game){
  const groups={}
  for(const row of sql('SELECT DISTINCT ply FROM variations WHERE owner=? AND game=?').all(id,game))groups[row.ply]=variations(id,game,row.ply)
@@ -302,7 +332,8 @@ function redeemPair(a){
  const device=randomBytes(32).toString('hex')
  sql('INSERT INTO devices VALUES(?,?,?)').run(digest(device),p.id,now())
  pairs.delete(key)
- return {device,name:p.name,icon:p.icon,active:occupied(p.id)?.code||club.occupied(p.id)?.code||''}
+ const r=occupied(p.id)||club.occupied(p.id)
+ return {device,name:p.name,icon:p.icon,active:r?.code||'',kind:r?(r.cfg.kind||'xiangqi'):''}
 }
 const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; connect-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}
 function encoding(req){
@@ -338,10 +369,12 @@ function rate(k,n,ms=60000){
 }
 const localInvite=req=>invitation(req,server)
 function pendingRematch(id){
- for(const r of rooms.values())if(r.status==='ended'&&r.again?.includes(sideOf(r,id)))return true
- return false
+ let pending=club.pendingRematch(id)
+ for(const r of rooms.values())if(r.status==='ended'&&r.again?.includes(sideOf(r,id))&&
+    (!pending||r.updated>pending.updated))pending=r
+ return pending
 }
-const club=createClub({db,sql,send,pendingRematch,watcher,roster,unregister,audience,viewers,checkEntry,touchAudience,roomPassword,nick,seal,rate,localInvite,lineLabel,legacy:rooms,legacyBusy:occupied})
+const club=createClub({db,sql,send,lines:branchStore("club_lines"),pendingRematch,watcher,roster,unregister,audience,viewers,checkEntry,touchAudience,roomPassword,nick,seal,rate,localInvite,lineLabel,legacy:rooms,legacyBusy:occupied})
 async function rpc(a,id,ip,req,res){
  const op=a.op,code=String(a.code||'')
  if(typeof op==='string'&&op.startsWith('club.'))return club.handle(a,id,ip,req,res)
@@ -358,11 +391,16 @@ async function rpc(a,id,ip,req,res){
  if(op==='who'){
   const r=occupied(id)||club.occupied(id)
   const result={active:r?.code||'',kind:r?(r.cfg.kind||'xiangqi'):'',inviteOrigin:localInvite(req)}
-  if(!r&&pendingRematch(id))result.pendingRematch=true
-  // A resume lookup can only return the caller's current active seat. Never
-  // claim a vacant seat or convert a spectator into a player via a stale link.
-  if(sameCreation(r,id,creationId(a.creation))||r&&a.resume===r.code)
-   result.room=r.cfg.kind?club.view(r,id):view(r,id)
+  const pending=!r&&pendingRematch(id)
+  if(pending){
+   result.pendingRematch=true
+   result.rematch={kind:pending.cfg.kind||'xiangqi',code:pending.code}
+  }
+  // Read only the caller's current seat or their own outstanding rematch.
+  // An old invitation must never claim a new seat.
+  const target=r||pending
+  if(sameCreation(r,id,creationId(a.creation))||target&&a.resume===target.code)
+   result.room=target.cfg.kind?club.view(target,id):view(target,id)
   return result
  }
  if(op==='history')return club.archive.page(id,a,true)
@@ -378,9 +416,7 @@ async function rpc(a,id,ip,req,res){
   if(op==='deleteLine'||op==='renameLine'){
    const v=list.find(x=>x.id===a.branch)
    if(!v)invalid('找不到这条分支')
-   if(op==='deleteLine')sql('DELETE FROM variations WHERE owner=? AND game=? AND ply=? AND branch=?').run(id,g.game,i,v.id)
-   else sql('UPDATE variations SET label=? WHERE owner=? AND game=? AND ply=? AND branch=?').run(lineLabel(a.label,v.label),id,g.game,i,v.id)
-   return {branches:variations(id,g.game,i)}
+   return changeLine(id,g.game,i,v,a,op==='deleteLine')
   }
   if(op==='saveLine'){
    if(!Array.isArray(a.line)||!a.line.length||a.line.length>120)invalid('分支最多保存 120 手')

@@ -13,13 +13,13 @@ import {layoutFor,validateLayout,preset,forces,field,ranks,coordArmy} from './ar
 import {board} from './board.js'
 import {header,joinDialog,refreshHall} from './lobby.js'
 import {cancelReview} from '../history.js'
-import {joinRoom,showRoomURL,seatOf} from '../room-join.js'
+import {joinRoom,showRoomURL,seatOf,submitVote} from '../room-join.js'
 import {moveFx,finale,clearEnd,atmosphere} from './motion.js'
 const actionKey=(r)=>r.game+':'+r.rev
 const canSeat=r=>r.me>=0&&!protectedSeat(r.s,r.me)
 const owns=r=>r.players[r.me]
 const gone=r=>!r||ui.r?.code!==r.code
-let session=0,controller=null,tick=null,watchdog=0,departure=null,taking=null
+let session=0,returning=null,controller=null,tick=null,watchdog=0,departure=null,taking=null
 let callbacks={}
 export function roomBindings(f){callbacks=f}
 function network(lost){
@@ -27,7 +27,7 @@ function network(lost){
  $('#offline').textContent=lost?'连接中断，正在重连…':''
 }
 export function stopRoom(){
- taking=null;clearDeparture()
+ taking=null;returning=null;clearDeparture()
  session++;ui.pending=false;controller?.abort();controller=null;clearInterval(tick);clearTimeout(watchdog);network(false)
 }
 export function roomURL(r,watch=false){
@@ -240,6 +240,8 @@ function ingest(r,initial=false){
  const ended=old&&r.status==='ended'&&before.status!=='ended'
  const started=old&&before.status==='waiting'&&r.status==='playing'
  ui.r=r
+ // A late vote response must not lock the new game or clear its next action.
+ if(before?.status!==r.status&&(ui.pending?.op==='ready'||ui.pending?.op==='again'))ui.pending=false
  if(departure&&!sameSeat(departure))cancelDeparture()
  if(!ui.sand&&(changed||started||initial||r.s.scoring))resetSelection()
  if(initial||!old||before.me!==r.me||before.status==='waiting'&&r.cfg.count!==before.cfg.count){
@@ -375,8 +377,19 @@ async function leaveWaiting(x){
 }
 export async function change(op,args={}){
  const r=ui.r
- if(!r||departure)return
+ if(!r||departure||returning)return
  if(op==='again'||op==='leave')cancelReview()
+ if(op==='leave'&&r.status==='ended'&&r.me>=0){
+  // Do not queue behind Again. Leave can win the race, or a new game
+  // can already own the seat. In either case return to a fresh hall.
+  const id=session
+  returning=r
+  let warning=''
+  try{await api('leave',{...seatOf(r),cancelAgain:!!ui.pending||r.again.includes(r.me)},null,6000)}
+  catch(e){if(![403,404,409].includes(e.status))warning='暂时无法确认再战状态，请联网后查看房间。'}
+  if(id===session)callbacks.closed?.(warning)
+  return
+ }
  if(op==='leave'&&(r.status==='waiting'||r.me===-1)){
   const x=departure={session,...seatOf(r),transfer:taking}
   if(!taking)return leaveWaiting(x)
@@ -385,11 +398,11 @@ export async function change(op,args={}){
   finally{if(session===x.session)reconnect(session,true)}
  }
  if(ui.pending)return
- ui.pending=true
- const id=session
+ const request=ui.pending={op},id=session
  try{
-  const a=await api(op,{code:r.code,rev:r.rev,...cursor(r),...(op==='leave'?seatOf(r):{}),...args})
-  if(id!==session)return
+  const a=op==='again'||op==='ready'?await submitVote(api,op,r,refreshHall):
+   await api(op,{code:r.code,rev:r.rev,...cursor(r),...(op==='leave'?seatOf(r):{}),...args})
+  if(id!==session||ui.pending!==request)return
   if(a.left){callbacks.left?.();return}
   if(a.delta){
    const next=updated(ui.r,a.delta)
@@ -400,9 +413,9 @@ export async function change(op,args={}){
   network(false)
   return ui.r
  }catch(e){
-  if(id===session){resync();throw e}
+  if(id===session&&ui.pending===request&&!returning){resync();throw e}
  }finally{
-  if(session===id){
+  if(session===id&&ui.pending===request){
    ui.pending=false
    if(departure?.queued)await leaveWaiting(departure)
   }

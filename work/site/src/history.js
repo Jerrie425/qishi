@@ -24,7 +24,7 @@ export function recordsLoader(api,paint){
   clearTimeout(timer);request?.abort()
   const c=request=new AbortController()
   const filters={kind,q,outcome,...dayBounds(date)}
-  if(target==='keep')target=page
+  if(target==='keep'){target=page;if(page===1)anchor=null}
   else if(target==='reset'){anchor=null;target=1}
   rows.setAttribute('aria-busy','true')
   const execute=async()=>{
@@ -66,4 +66,31 @@ export async function loadReview(api,game){
  }finally{
   if(opening===request)opening=null
  }
+}
+
+// Order edits at submission time, not network arrival time. The editor ID
+// is local to this document and intentionally independent of the device key.
+let editor,sequence=0
+const edits=new WeakMap()
+export async function renameBranch(api,view,form,label){
+ const ply=Number(form.dataset.ply),branch=form.dataset.branch
+ const line=()=>view?.branches[ply]?.find(b=>b.id===branch)
+ if(!form.isConnected||!line())return
+ editor??=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
+ const edit=editor+'.'+(++sequence),base=line().version||''
+ if(!edits.has(view))edits.set(view,new Map())
+ const orders=edits.get(view),key=ply+':'+branch
+ orders.set(key,edit)
+ const latest=()=>orders.get(key)===edit
+ try{
+  const data=await api('renameLine',{game:view.game.game,ply,branch,label,edit,base})
+  if(!latest()||!line())return
+  const saved=data.branches.find(b=>b.id===branch)
+  // Never restore an older snapshot of the other branches or another ply.
+  line().label=saved.label
+  line().version=saved.version
+  return true
+ }catch(e){
+  if(latest()&&form.isConnected)throw e
+ }finally{if(latest())orders.delete(key)}
 }

@@ -1,6 +1,7 @@
 import {$,$$,ui,api,esc,db,me,icon,btn,tool,val,seal,getName,myIcon,setName,generate,sealNames,dialog,close,toast,copy,confirmIt,title,active,disabled,saveURL,prefs,sound,save,mute,names,games,human,date,setPage,now} from './shared.js'
 import {apply,index,themeList} from './themes.js'
-import {lobbyLookup,pendingSeat,clearSeatCheck} from '../room-creation.js'
+import {redeemPlayer,resumePlayer} from '../room-join.js'
+import {lobbyLookup,pendingSeat} from '../room-creation.js'
 import {pager,recordsLoader} from '../history.js'
 import {artwork} from './figures.js'
 const ornament=`<svg class="bough" width="116" height="22" viewBox="0 0 116 22" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 11h81l8-6 7 6-7 6-8-6M99 11l6-6 6 6-6 6-6-6zM55 15h18l4-4M30 7h30l4 4"/><path d="M102 11l3-3 3 3-3 3z" fill="currentColor"/></svg>`
@@ -28,17 +29,18 @@ export function hall(){
  showActive()
 }
 export function showActive(uncertain=false){
- const el=$('#current'),room=ui.home?.active
+ const el=$('#current'),room=ui.home?.active,pending=ui.home?.rematch
  if(!el)return
- const state=room?ui.home.kind+room:uncertain?'retry':pendingSeat()?'pending':'empty'
+ const state=room?ui.home.kind+room:pending?'again'+pending.code:uncertain?'retry':pendingSeat()?'pending':'empty'
  if(el.dataset.state===state)return
  el.dataset.state=state
  el.innerHTML=room?btn('resume',`返回${names[ui.home.kind]}房间　${human(room)} ${icon('arrow',16)}`,'resume'):
+  pending?btn('resume',`等待${names[pending.kind]}再战　${human(pending.code)} ${icon('arrow',16)}`,'resume'):
   uncertain?btn('checkRoom','房间状态待确认 · 重试','resume'):
   pendingSeat()?btn('checkRoom','正在核实房间状态…','resume'):''
 }
 const checkHall=lobbyLookup(()=>api('home',{},null,6000),data=>{
- ui.home={active:data.active,kind:data.kind,stats:data.stats||ui.home?.stats||{}}
+ ui.home={active:data.active,kind:data.kind,rematch:data.rematch,stats:data.stats||ui.home?.stats||{}}
  showActive()
 },()=>showActive(true))
 export function refreshHall(lookup){if(ui.page==='hall')return checkHall($('#current'),lookup)}
@@ -85,18 +87,23 @@ export function redeem(){
  <form id="redeemForm"><input name="pair" inputmode="numeric" placeholder="10 位接续码" maxlength="14" autocomplete="off" autofocus required><button type="submit" class="btn primary wide">确认接续</button></form>`)
 }
 export async function issue(){
+ const opener=$('[data-a=issue]')
  const {pairCode,until}=await api('pairIssue',me())
+ if(!opener?.isConnected)return
  dialog('pair','接续码',`<p class="hint">仅在你自己的另一台设备输入。持码者可以使用这位棋手的身份、对局和棋谱。</p><div class="joinCode">${pairCode.slice(0,5)+' '+pairCode.slice(5)}${tool('copy','copy','复制接续码',val(pairCode))}</div><div id="expiry"></div>${btn('revoke','作废接续码','wide')}`)
  const tick=()=>{if($('#expiry'))$('#expiry').textContent=until<=now()?'已过期':Math.ceil((until-now())/1000)+' 秒内有效，仅可使用一次'}
  tick();clearInterval(ui.pairTimer);ui.pairTimer=setInterval(tick,1000)
 }
 export async function enterCode(form){
- const {device,name,icon,active}=await api('pairRedeem',{pairCode:form.pair.value})
- clearSeatCheck();db.setItem('chess_token',device);setName(name,icon);close()
- const q=new URLSearchParams(location.search)
- if(active)location.replace('/?room='+active)
- else if(q.has('room'))location.reload()
- else location.assign('/')
+ const next=ui.afterName,q=new URLSearchParams(location.search)
+ const value=await redeemPlayer(api,form,form.pair.value)
+ if(!value)return
+ ui.afterName=null;ui.home=null;close();header()
+ if(value.active&&!(q.has('room')&&q.get('watch')==='1'))return resumePlayer(value)
+ // Complete the very same invitation (including watch/password handling).
+ // Reloading would treat the new device as an already seated browser.
+ if(next)return next()
+ location.replace('/')
 }
 export function joinDialog(code='',info=null,watch=false,msg=''){
  ui.joining++;ui.joinInfo=info

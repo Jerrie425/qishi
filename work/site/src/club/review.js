@@ -1,5 +1,5 @@
 import {$,$$,ui,btn,tool,val,icon,esc,api,active,disabled,saveURL,pip,label,brief,title,setPage,names,toast,close,dialog,human,now,duration,date,seal,resetSelection,verdict,confirmIt,sound,prefs} from './shared.js'
-import {loadReview,cancelReview} from '../history.js'
+import {loadReview,cancelReview,renameBranch} from '../history.js'
 import {blocked,runAnalysis,withProgress} from '../analysis-progress.js'
 import {apply} from './themes.js'
 import {side,summary,rebuild,actionOf,shorthand,finalPosition} from './rules.js'
@@ -29,12 +29,13 @@ export function quitReview(){
 }
 export async function review(game,kind){
  if(kind==='xiangqi'){location.assign('/xiangqi?review='+encodeURIComponent(game));return}
+ const fromHistory=ui.page==='history'
  const a=await loadReview(api,game)
  if(!a)return
  const g=a.game,k=g.cfg.kind
  close();clearEnd();closeSand();stopRoom();ui.r=null;quitReview()
  setPage('review');apply(k);atmosphere()
- ui.review={game:g,engine:a.engine,notice:'',states:rebuild(g.cfg,g.moves),branches:a.branches,branchEval:{},i:0,timer:null,data:{quick:{},deep:{}},analyzing:false,progress:0,tab:'score',dark:false}
+ ui.review={fromHistory,game:g,engine:a.engine,notice:'',states:rebuild(g.cfg,g.moves),branches:a.branches,branchEval:{},i:0,timer:null,data:{quick:{},deep:{}},analyzing:false,progress:0,tab:'score',dark:false}
  if(k==='army'||k==='star')ui.review.data.quick[g.moves.length]={source:'终局',metric:'result',result:g.result,pv:[]}
  ui.flip=k==='chess'&&g.me===1
  title(names[k]+'复盘');saveURL('review='+encodeURIComponent(game));header()
@@ -306,20 +307,11 @@ async function analyze(mode,branch=null){
   }
  }
 }
-const renaming=new WeakMap()
 export async function renameLine(form){
- const v=ui.review,ply=Number(form.dataset.ply),branch=form.dataset.branch
- const line=v?.branches[ply]?.find(b=>b.id===branch)
- if(!form.isConnected||!line)return
- renaming.set(line,form)
- try{
-  const a=await api('renameLine',{game:v.game.game,ply,branch,label:form.label.value})
-  if(v!==ui.review||renaming.get(line)!==form)return
-  // Merge just this label. A later edit may have changed the list or modal.
-  line.label=a.branches.find(b=>b.id===branch).label
-  if(form.isConnected)close()
-  if(v.i===ply)showScores()
- }finally{if(renaming.get(line)===form)renaming.delete(line)}
+ const v=ui.review
+ if(!await renameBranch(api,v,form,form.label.value)||ui.review!==v)return
+ if(form.isConnected)close()
+ if(v.i===Number(form.dataset.ply))showScores()
 }
 function asFile(g){
  const clean=s=>String(s).replace(/[\\\r\n"\[\]]/g,' ')
