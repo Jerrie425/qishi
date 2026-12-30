@@ -2,12 +2,12 @@
   <img src="docs/showcase/header.jpg" width="100%" alt="棋室 Qishi · 八款桌游，好友联机">
 </p>
 <p align="center">
-  <a href="https://github.com/Jerrie425/qishi/releases/tag/v4.1.5"><img src="docs/showcase/badges/release.svg" height="25" alt="Qishi v4.1.5"></a>
+  <a href="https://github.com/Jerrie425/qishi/releases/tag/v4.1.6"><img src="docs/showcase/badges/release.svg" height="25" alt="Qishi v4.1.6"></a>
   <a href="work/site/package.json"><img src="docs/showcase/badges/node.svg" height="25" alt="Node.js 24+"></a>
   <a href="LICENSE"><img src="docs/showcase/badges/license.svg" height="25" alt="Code · GPL-3.0-or-later"></a>
 </p>
 <p align="center"><strong>一人开房，好友点链接就能入座。</strong></p>
-<p align="center"><a href="https://jerrie425.github.io/qishi/">项目主页</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.5/qishi-4.1.5-macos-arm64.zip">下载 Mac 版</a> · <a href="README.en.md">English</a> · <a href="docs/showcase/README.md">分享素材</a></p>
+<p align="center"><a href="https://jerrie425.github.io/qishi/">项目主页</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.6/qishi-4.1.6-macos-arm64.zip">下载 Mac 版</a> · <a href="README.en.md">English</a> · <a href="docs/showcase/README.md">分享素材</a></p>
 
 **棋室**支持手机和电脑同桌玩。房主自己运行服务，其他玩家只需浏览器。对局中可以打开私人沙盘，终局后再看引擎分析。
 
@@ -32,7 +32,7 @@
 
 ## 和朋友开一局
 
-1. **启动棋室。** 房主在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本，解压[完整运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.5/qishi-4.1.5-macos-arm64.zip)，双击 `outputs/启动象棋.command`。其他平台可[从源码启动](#从源码启动)。
+1. **启动棋室。** 房主在 Apple 芯片 Mac 上安装 Node.js 24 或更新版本，解压[完整运行包](https://github.com/Jerrie425/qishi/releases/download/v4.1.6/qishi-4.1.6-macos-arm64.zip)，双击 `outputs/启动象棋.command`。其他平台可[从源码启动](#从源码启动)。
 2. **邀请好友。** 取个棋名，选游戏、人数和计时，按需设置密码与观战。发送邀请链接或二维码，也可以让好友在同一大厅输入六位房号。
 3. **准备开局。** 全员入座并点「准备」后开始。断线时用原浏览器回到大厅，就能找回仍在进行的对局。
 
@@ -144,10 +144,10 @@ bash work/bundle-web.sh
 
 ### 可选的浏览器与长局验证
 
-在 `work/site` 下执行。浏览器测试使用独立临时数据库，需让 Node.js 能加载 `playwright` 包。默认使用已安装的 Chrome，设置 `WK=1` 时使用 Playwright WebKit 和手机尺寸。运行前先构建网页，并按需安装对应浏览器。
+在 `work/site` 下执行。浏览器测试默认静音，使用独立临时数据库，需让 Node.js 能加载 `playwright` 包。默认使用已安装的 Chrome，设置 `WK=1` 时使用 Playwright WebKit 和手机尺寸。运行前先构建网页，并按需安装对应浏览器。
 
 ```sh
-for test in conflicts transitions continuity join recovery exit room history analysis; do node "test/browser/$test.cjs" || exit 1; done
+for test in conflicts transitions continuity timing join recovery exit room history analysis; do node "test/browser/$test.cjs" || exit 1; done
 WK=1 node test/browser/exit.cjs
 ```
 
@@ -157,6 +157,6 @@ WK=1 node test/browser/exit.cjs
 
 ## 版本与许可
 
-[4.1.5 发行说明与校验](https://github.com/Jerrie425/qishi/releases/tag/v4.1.5) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Jerrie425/qishi/issues)
+[4.1.6 发行说明与校验](https://github.com/Jerrie425/qishi/releases/tag/v4.1.6) · [更新记录](CHANGELOG.md) · [反馈问题](https://github.com/Jerrie425/qishi/issues)
 
 应用代码按 [GPL-3.0-or-later](LICENSE) 分发。图像和音效独立于程序许可。第三方库、引擎及模型适用各自条款，参见[客户端许可](work/site/public/license.txt)和[引擎说明](work/engine/来源与构建.md)。请特别留意 [Pikafish 权重的使用条件](work/engine/NNUE-License.md)。
