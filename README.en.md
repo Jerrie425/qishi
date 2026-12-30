@@ -2,12 +2,12 @@
   <img src="docs/showcase/header.jpg" width="100%" alt="Qishi · Eight multiplayer board games in your browser">
 </p>
 <p align="center">
-  <a href="https://github.com/Jerrie425/qishi/releases/tag/v4.1.3"><img src="docs/showcase/badges/release.svg" height="25" alt="Qishi v4.1.3"></a>
+  <a href="https://github.com/Jerrie425/qishi/releases/tag/v4.1.4"><img src="docs/showcase/badges/release.svg" height="25" alt="Qishi v4.1.4"></a>
   <a href="work/site/package.json"><img src="docs/showcase/badges/node.svg" height="25" alt="Node.js 24+"></a>
   <a href="LICENSE"><img src="docs/showcase/badges/license.svg" height="25" alt="Code · GPL-3.0-or-later"></a>
 </p>
 <p align="center"><strong>Host a room and invite friends with a link.</strong></p>
-<p align="center"><a href="https://jerrie425.github.io/qishi/en.html">Preview</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.3/qishi-4.1.3-macos-arm64.zip">Mac download</a> · <a href="README.md">中文</a> · <a href="docs/showcase/README.md">Gallery</a></p>
+<p align="center"><a href="https://jerrie425.github.io/qishi/en.html">Preview</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.4/qishi-4.1.4-macos-arm64.zip">Mac download</a> · <a href="README.md">中文</a> · <a href="docs/showcase/README.md">Gallery</a></p>
 
 **Qishi** is a self-hosted collection of eight multiplayer board games. Only the host runs a server. Friends join in a browser, explore moves in a private sandbox and review the game when it ends. The game interface is in Chinese.
 
@@ -32,7 +32,7 @@
 
 ## Start a room
 
-1. **Host on a Mac.** Install Node.js 24 or later. Extract the [Apple silicon bundle](https://github.com/Jerrie425/qishi/releases/download/v4.1.3/qishi-4.1.3-macos-arm64.zip) and open `outputs/启动象棋.command`. Keep the `outputs` and `work` folders together. For other platforms, [run from source](#run-from-source).
+1. **Host on a Mac.** Install Node.js 24 or later. Extract the [Apple silicon bundle](https://github.com/Jerrie425/qishi/releases/download/v4.1.4/qishi-4.1.4-macos-arm64.zip) and open `outputs/启动象棋.command`. Keep the `outputs` and `work` folders together. For other platforms, [run from source](#run-from-source).
 2. **Invite friends.** Pick a name, game and time control. Set a password or allow spectators if you like. Send the room link or QR code, or ask friends to enter the six-digit code under **加入房间** in the same lobby.
 3. **Play.** Each player selects **准备** to start. To reconnect, open the lobby in the same browser and return to the active game.
 
@@ -137,4 +137,4 @@ bash work/bundle-web.sh
 
 The original application code is licensed under [GPL-3.0-or-later](LICENSE). Artwork, audio, third-party libraries, engines and models have separate terms. See the [client notices](work/site/public/license.txt), [engine notes](work/engine/来源与构建.md) and [Pikafish weight terms](work/engine/NNUE-License.md).
 
-[Release notes and checksums](https://github.com/Jerrie425/qishi/releases/tag/v4.1.3) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Jerrie425/qishi/issues)
+[Release notes and checksums](https://github.com/Jerrie425/qishi/releases/tag/v4.1.4) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Jerrie425/qishi/issues)
