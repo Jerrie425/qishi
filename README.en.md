@@ -7,7 +7,7 @@
   <a href="LICENSE"><img src="docs/showcase/badges/license.svg" height="25" alt="Code · GPL-3.0-or-later"></a>
 </p>
 <p align="center"><strong>Host a room and invite friends with a link.</strong></p>
-<p align="center"><a href="https://jerrie425.github.io/qishi/en.html">Preview</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.6/qishi-4.1.6-macos-arm64.zip">Mac download</a> · <a href="README.md">中文</a> · <a href="docs/showcase/README.md">Gallery</a></p>
+<p align="center"><a href="https://jerrie425.github.io/qishi/en.html">Preview</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.6/qishi-4.1.6-macos-arm64.zip">Download for Mac v4.1.6</a> · <a href="README.md">中文</a> · <a href="docs/showcase/README.md">Gallery</a></p>
 
 **Qishi** is a self-hosted collection of eight multiplayer board games. Only the host runs a server. Friends join in a browser, explore moves in a private sandbox and review the game when it ends. The game interface is in Chinese.
 
@@ -108,6 +108,22 @@ Pikafish, Rapfi, KataGo and Stockfish analyze Xiangqi, Gomoku, Go and chess resp
 
 [Full-game report](docs/showcase/report.jpg) · [Engine setup and licensing](work/engine/来源与构建.md)
 
+## Go scoring and chess draw claims
+
+These changes are on `main` and aren't included in the v4.1.6 Mac bundle. The host can [run from source](#run-from-source). Friends join in a browser as usual.
+
+### Go · Resigning during scoring
+
+Scoring starts after both players pass in succession (**停一手**). If Black resigns during scoring, the replay shows that White won (**白方胜**) and the final analysis gives resignation (**认输**) as the reason. Unconfirmed dead stone markings do not affect the result.
+
+### Chess · Claiming a draw before moving
+
+On your turn, you can claim a draw directly if the position already qualifies under threefold repetition or the 50-move rule. If you need one more move to qualify, Qishi prompts you before playing it.
+
+- Select **申请和棋** (claim a draw) to end the game once the server confirms the claim. The move stays out of the game record.
+- Select **继续走棋** (play the move) to make the move and pass the turn to your opponent.
+- Close the prompt or press `Esc` to keep the position unchanged and choose another move.
+
 ## Run from source
 
 Use Node.js 24 or later and npm. The web client is already built.
@@ -127,13 +143,15 @@ Stop the service before backing up `work/state`. Transfer that folder to the new
 
 ## Development and license
 
-From the repository root, run the following commands with Bash, npm and zip installed.
+From the repository root, run the following commands with Bash, npm, zip and unzip installed.
 
 ```sh
 (cd work/site && npm ci)
 bash work/bundle-web.sh
 (cd work/site && npm test)
 ```
+
+With Chrome and the `playwright` package installed, run `node test/browser/timing.cjs go chess` from `work/site` to check Go resignations during scoring and chess draw claims before a move.
 
 The original application code is licensed under [GPL-3.0-or-later](LICENSE). Artwork, audio, third-party libraries, engines and models have separate terms. See the [client notices](work/site/public/license.txt), [engine notes](work/engine/来源与构建.md) and [Pikafish weight terms](work/engine/NNUE-License.md).
 

@@ -7,7 +7,7 @@
   <a href="LICENSE"><img src="docs/showcase/badges/license.svg" height="25" alt="Code · GPL-3.0-or-later"></a>
 </p>
 <p align="center"><strong>一人开房，好友点链接就能入座。</strong></p>
-<p align="center"><a href="https://jerrie425.github.io/qishi/">项目主页</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.6/qishi-4.1.6-macos-arm64.zip">下载 Mac 版</a> · <a href="README.en.md">English</a> · <a href="docs/showcase/README.md">分享素材</a></p>
+<p align="center"><a href="https://jerrie425.github.io/qishi/">项目主页</a> · <a href="https://github.com/Jerrie425/qishi/releases/download/v4.1.6/qishi-4.1.6-macos-arm64.zip">下载 Mac 版 v4.1.6</a> · <a href="README.en.md">English</a> · <a href="docs/showcase/README.md">分享素材</a></p>
 
 **棋室**支持手机和电脑同桌玩。房主自己运行服务，其他玩家只需浏览器。对局中可以打开私人沙盘，终局后再看引擎分析。
 
@@ -108,6 +108,22 @@
 
 [查看整局总结截图](docs/showcase/report.jpg) · [引擎与模型配置](work/engine/来源与构建.md)
 
+## 围棋数子与国际象棋和棋
+
+以下两项更新已合入 `main`，Mac 版 v4.1.6 尚未包含。房主可以[从源码启动](#从源码启动)，好友照常用浏览器加入。
+
+### 围棋 · 数子时认输
+
+双方连续选择「停一手」后进入数子。此时若黑方认输，复盘到终局会显示「白方胜」，终局分析会注明「认输」。尚未确认的死子标记不影响胜负。
+
+### 国际象棋 · 落子前申请和棋
+
+轮到你时，如果当前局面已满足三次重复或 50 回合规则，可以直接申请和棋。如果走出选中的这一步才满足条件，棋室会在落子前提示「可申请和棋」。
+
+- 选「申请和棋」，服务器确认后本局以和棋结束，这一步不记入棋谱。
+- 选「继续走棋」，这一步照常落子，轮到对方。
+- 关闭提示或按 `Esc`，棋盘保持原样，可以重新选择走法。
+
 ## 从源码启动
 
 安装 Node.js 24 或更新版本和 npm。仓库已包含构建好的网页。
@@ -128,7 +144,7 @@ HOST=127.0.0.1 PORT=8319 npm start
 <details>
 <summary><strong>开发、测试与目录说明</strong></summary>
 
-在仓库根目录执行以下命令。构建脚本依赖 Bash 和 zip。
+在仓库根目录执行以下命令。构建脚本依赖 Bash、zip 和 unzip。
 
 ```sh
 (cd work/site && npm ci)
@@ -150,6 +166,8 @@ bash work/bundle-web.sh
 for test in conflicts transitions continuity timing join recovery exit room history analysis; do node "test/browser/$test.cjs" || exit 1; done
 WK=1 node test/browser/exit.cjs
 ```
+
+要验证围棋数子时认输的复盘结果和国际象棋落子前的和棋选项，可运行 `node test/browser/timing.cjs go chess`。
 
 在配好 Rapfi 和 KataGo 的主机上，还可执行 `node --test test/long-analysis.mjs`。此测试会实际分析五子棋和围棋长局，重启临时服务后复查缓存，可能耗时数分钟。
 
