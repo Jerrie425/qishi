@@ -161,6 +161,8 @@ export function undoCount(moves,p,kind){
 export function finalPosition(g,ply){
  if(ply!==g.moves.length||!g.result)return false
  const k=g.cfg.kind,r=g.result
+ // Resignation or disconnection can end scoring without an agreed count.
+ if(k==='go'&&g.s?.scoring)return true
  return k==='army'||k==='star'||isDice(k)||!!(r.lines||r.details||r.winners)||
   ['逼和','子力不足','五次重复','75 回合规则','满盘和棋'].includes(r.reason)
 }

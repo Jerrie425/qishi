@@ -6,11 +6,52 @@ const {DatabaseSync}=require('node:sqlite')
 const {user,insertGame}=require('../fixtures.mjs')
 const {parseMove}=require('../../src/rules.js')
 const {games,actionOf}=require('../../src/club/rules.js')
+const {sq}=require('../../src/club/west.js')
 const {tap,see,token,number,hold}=require('./requests.cjs')
 const archive=require('./branch-sample.cjs')
 const run=require('./continuity.cjs')
 
 async function checks({kind,x,base,pre,lobby,waiting,playing,review,dir,api,check,home,create,start,end,pair}){
+ if(kind==='go')await check('数子期间认输，复盘终点显示认输而非等待数子',async p=>{
+  await home(p)
+  const h=await start(p)
+  for(const who of [h.id,h.guest])await h.send('move',{move:{op:'pass'}},who)
+  const {game}=await h.send('resign',{},h.id)
+  await p.goto(base+'?review='+game)
+  await tap(p,'end')
+  await p.locator('#reviewCenter .turnText').filter({hasText:'白方胜'}).waitFor()
+  await p.locator('.evaluation').filter({hasText:'认输'}).waitFor()
+ })
+ if(kind==='chess')for(const choice of ['claim','move'])await check('三次重复前选择 '+choice,async (p,fresh)=>{
+  await home(p)
+  const h=await start(p)
+  for(const [i,m] of ['g1f3','g8f6','f3g1','f6g8','g1f3','g8f6','f3g1'].entries()){
+   await h.send('move',{move:{from:sq(m.slice(0,2)),to:sq(m.slice(2))}},i%2?h.guest:h.id)
+  }
+  const guest=await fresh()
+  await guest.goto(base);await see(guest,lobby)
+  await guest.evaluate(id=>{
+   localStorage.setItem('chess_name','山泉');localStorage.setItem('chess_token',id)
+  },h.guest)
+  await guest.goto(base+'?resume='+h.code)
+  const click=name=>guest.locator('#liveBoard [data-i="'+sq(name)+'"]').click()
+  await click('f6');await click('g8')
+  await guest.getByRole('dialog').filter({hasText:'三次重复'}).waitFor()
+  await guest.keyboard.press('Escape')
+  assert.equal((await h.read()).moves.length,7)
+  await click('g8')
+  await guest.locator('#over [data-v="'+choice+'"]').click()
+  if(choice==='claim'){
+   await see(p,'[data-a=again]')
+   const r=await h.read()
+   assert.deepEqual(r.result,{winner:-1,reason:'三次重复'})
+   assert.equal(r.moves.length,7)
+  }else{
+   await see(p,'[data-a=claim]')
+   assert.equal((await h.read()).moves.length,8)
+   await tap(p,'claim');await see(guest,'[data-a=again]')
+  }
+ })
  await check('接续后的空闲查询晚于另一窗口开局，原棋手仍能行棋',async p=>{
   const id=await home(p),exchange=await hold(p,'pairRedeem',false)
   let last

@@ -188,7 +188,7 @@ function armyInfo(r){
  return r.status==='playing'?`<small class="tacticalLine">${r.cfg.count===4?'红黄同队 · 蓝绿同队':'先攻下敌军任一大本营'}${r.s.shown.length?' · '+r.s.shown.map(i=>forces[i]).join('、')+'亮旗':''}</small>`:''
 }
 function control(r){
- const waiting=r.status==='waiting',end=r.status==='ended',go=r.s.scoring
+ const waiting=r.status==='waiting',end=r.status==='ended',go=r.s.scoring&&(!end||!!r.result.details)
  return `<div class="ticket"><div><span>房间</span>${r.locked?icon('lock',15):''}
   ${btn('copy',human(r.code),'flat roomNumber','',val(r.code)+' title="复制房间号"')}
   ${tool('copy','copy','复制房间号',val(r.code))}</div>
@@ -208,7 +208,7 @@ function control(r){
   ${waiting&&r.cfg.kind!=='army'?'<div class="waitingNote">可复制房间号，或通过邀请链接和二维码入座。所有棋手准备后自动开局。</div>':''}`
 }
 function drawBoard(r){
- const areaBoard=r.s.scoring?area(r.s,r.dead):null
+ const areaBoard=r.s.scoring?(r.result?r.result.details:area(r.s,r.dead)):null
  return board(r.s,{seat:r.me,flip:ui.flip,cfg:r.cfg,selected:ui.selected,manual:ui.manual,route:ui.route,last:r.moves.at(-1),waiting:r.status==='waiting',read:r.status==='ended'||r.me<0||r.status==='waiting'&&r.cfg.kind!=='army',score:areaBoard,lines:r.result?.lines})
 }
 export function roomBoard(){
@@ -256,7 +256,7 @@ function ingest(r,initial=false){
   showRoomURL(r)
   header()
  }
- if(changed&&!ui.sand&&ui.modal==='travel')close()
+ if(changed&&!ui.sand&&['travel','claimMove'].includes(ui.modal))close()
  if((started||ended||newMove)&&(!ui.sand||ended)&&ui.modal&&['ask','promotion','invite','audience'].includes(ui.modal))close()
  if(ui.sand&&(!old||ended)){callbacks.dismissSand?.();resetSelection()}
  if(ended)close()

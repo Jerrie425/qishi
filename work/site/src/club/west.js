@@ -33,6 +33,12 @@ export function matePotential(s,p){
  return side.length>=2||s.b.filter(x=>x===2-p).length>1
 }
 export const chessKey=fen=>fen.split(' ').slice(0,4).join(' ')
+// Include the initial position, including any odds, in the repetition count.
+export function intendedClaim({s,cfg,moves},move){
+ if(s.claim)return // The current position already has its own claim button.
+ const keys=[chessKey(westStart(cfg.remove).fen),...moves.map(m=>chessKey(m.fen))]
+ return playWest(s,move,keys).s.claim
+}
 export function playWest(s,m,keys){
  const p=s.turn,{from,to}=m
  if(![from,to].every(i=>Number.isInteger(i)&&i>=0&&i<64)||s.b[from]!==1+p)throw Error('请选择己方棋子')

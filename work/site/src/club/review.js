@@ -36,7 +36,7 @@ export async function review(game,kind){
  close();clearEnd();closeSand();stopRoom();ui.r=null;quitReview()
  setPage('review');apply(k);atmosphere()
  ui.review={fromHistory,game:g,engine:a.engine,notice:'',states:rebuild(g.cfg,g.moves),branches:a.branches,branchEval:{},i:0,timer:null,data:{quick:{},deep:{}},analyzing:false,progress:0,tab:'score',dark:false}
- if(k==='army'||k==='star')ui.review.data.quick[g.moves.length]={source:'终局',metric:'result',result:g.result,pv:[]}
+ if(k==='army'||k==='star'||(k==='go'&&g.s?.scoring))ui.review.data.quick[g.moves.length]={source:'终局',metric:'result',result:g.result,pv:[]}
  ui.flip=k==='chess'&&g.me===1
  title(names[k]+'复盘');saveURL('review='+encodeURIComponent(game));header()
  showReview()
@@ -86,7 +86,7 @@ function renderBoard(){
  $('#reviewCenter').innerHTML=`<div class="boardTop">
  <b class="turnText">${!v.i&&!final?'开局':final?verdict(g)+' · '+g.result.reason:side(g.cfg,last.p)+'　'+esc(last.note)+' '+esc(last.call||'')}</b>
  <div>${s.kind==='estate'?btn('tripAssets','资产','compact flat','',val(g.me)):''}${g.cfg.kind==='army'?btn('dark',v.dark?'看明棋':'看暗棋','flat compact','eye'):''}${(s.kind==='army'&&s.players===4||isDice(s.kind))?tool('reviewZoom',v.zoom?'reset':'search',v.zoom?'还原棋盘':'放大棋盘'):''}${g.result.call?tool('showEnd','crown','重播终局'):''}${tool('flip','flip','翻转棋盘')}</div></div>
- <div id="reviewBoard" class="boardPortal ${v.zoom?'zoom':''}">${board(state,{last,flip:ui.flip,cfg:g.cfg,seat:g.me,read:true,lines:final?g.result.lines:null,score:s.scoring?g.result.details||area(s):null})}</div>
+ <div id="reviewBoard" class="boardPortal ${v.zoom?'zoom':''}">${board(state,{last,flip:ui.flip,cfg:g.cfg,seat:g.me,read:true,lines:final?g.result.lines:null,score:s.scoring?(final?g.result.details:area(s)):null})}</div>
  ${navigation(v)}`
  restore()
 }
@@ -172,7 +172,7 @@ function annotate(v,i){
   return {drop:loss,label:loss>=18?'绕远':loss>0?'可改进':'同样推进',cl:loss>=18?'bad':'',text:'本手缩短 '+gain+' 格，参考走法缩短 '+prev.gain+' 格。'}
  }
  if(q?.metric==='result'){
-  if(v.game.result.winner<0)return
+  if(v.game.result.winner<0||m.op==='pass')return
   if(v.game.result.winners?.includes(m.p)||v.game.result.winner===m.p)return {drop:0,label:'制胜',cl:'good',text:'这一手结束了对局。'}
  }
  const x=metric(prev,m.p),y=metric(q,m.p)

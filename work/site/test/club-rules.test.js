@@ -4,7 +4,7 @@ import {Chess} from 'chess.js'
 import {defaults,validate,initial,play,rebuild,rotate,key,markDead,scored,timeout} from '../src/club/rules.js'
 import {runs,area,cluster,handicap} from '../src/club/grid.js'
 import {locations,camps,paths,validRoute,retire,jumps,arrive} from '../src/club/star.js'
-import {sq,westMoves,westState} from '../src/club/west.js'
+import {sq,westMoves,westState,intendedClaim} from '../src/club/west.js'
 const fresh=k=>initial(validate(defaults(k)))
 function seq(k,line){
  const d=validate(defaults(k)),moves=[],s0=initial(d),keys=[key(s0)]
@@ -86,6 +86,22 @@ test('国际象棋 · 三次重复可申请、第五次自动和棋',()=>{
  const line=['g1f3','g8f6','f3g1','f6g8']
  assert.equal(seq('chess',[...line,...line]).s.claim,'三次重复')
  assert.equal(seq('chess',[...line,...line,...line,...line]).result.winner,-1)
+})
+test('国际象棋 · 落子前检查让子开局重复、50 回合与自动终局',()=>{
+ const cfg=validate({...defaults('chess'),remove:[sq('a1')]})
+ const r={cfg,s:initial(cfg),moves:[]}
+ const keys=[key(r.s)]
+ for(const [i,uci] of ['g1f3','g8f6','f3g1','f6g8','g1f3','g8f6','f3g1','f6g8'].entries()){
+  const move={from:sq(uci.slice(0,2)),to:sq(uci.slice(2))}
+  assert.equal(intendedClaim(r,move),i===7?'三次重复':undefined)
+  const step=play(r.s,move,keys)
+  r.moves.push(step.m);r.s=step.s;keys.push(key(r.s))
+ }
+ const position=half=>({cfg:defaults('chess'),moves:[],s:westState(new Chess('4k3/8/8/8/8/8/P7/4K2R w - - '+half+' 51'))})
+ const rook={from:sq('h1'),to:sq('h2')}
+ assert.equal(intendedClaim(position(99),rook),'50 回合规则')
+ assert.equal(intendedClaim(position(99),{from:sq('a2'),to:sq('a3')}),undefined)
+ assert.equal(intendedClaim(position(149),rook),undefined)
 })
 test('跳棋 · 121 孔、六座、走一步、连续跳且中间棋子保留',()=>{
  assert.equal(locations.length,121)

@@ -6,7 +6,7 @@ import {restoringRoom} from '../room-join.js'
 import {pendingSeat} from '../room-creation.js'
 import {header,hall,fetchHome,refreshHall,showActive,withName,profile,nameDialog,submitName,issue,redeem,enterCode,joinDialog,settings,guide,historyPage,showRecords} from './lobby.js'
 import {board,focusCell,destinations} from './board.js'
-import {westMoves,man} from './west.js'
+import {intendedClaim,man} from './west.js'
 import {steps,jumps} from './star.js'
 import {isHQ,mine,pathsArmy,ranks} from './army.js'
 import {symbols,figure} from './figures.js'
@@ -78,8 +78,19 @@ const activeState=()=>ui.sand?sandNow():ui.r?.s
 function repaint(){return ui.sand?renderSand():roomBoard()}
 async function put(m){
  if(ui.sand)return tryMove(m)
- if(!ui.r||ui.r.me!==ui.r.s.turn)return
- if(ui.pending)return
+ const r=ui.r
+ if(!r||r.me!==r.s.turn||ui.pending)return
+ if(r.s.kind==='chess'){
+  const reason=intendedClaim(r,m)
+  if(reason){
+   ui.accept=choice=>{
+    if(ui.r!==r||ui.pending)return toast('棋局已更新，请重新选择走法')
+    return change(choice==='claim'?'claim':'move',{move:m})
+   }
+   return dialog('claimMove','可申请和棋',`<p class="hint">这一步符合「${reason}」条件。申请和棋会直接结束本局，不落子。继续走棋将轮到对方。</p>
+    <div class="actions">${btn('ok','继续走棋','','',val('move'))}${btn('ok','申请和棋','primary','equal',val('claim'))}</div>`)
+  }
+ }
  await change('move',{move:m})
 }
 function playable(){
@@ -151,7 +162,7 @@ function closeOverlay(){
 async function handle(a,x,el){
  if(a==='skip'){clearEnd(true);return}
  if(a==='close'){closeOverlay();return}
- if(a==='ok'){const cb=ui.accept;close();return cb?.()}
+ if(a==='ok'){const cb=ui.accept;close();return cb?.(x)}
  if(a==='back')return back()
  if(a==='choose')return withName(()=>choose(x))
  if(a==='checkRoom')return refreshHall()

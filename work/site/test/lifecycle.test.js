@@ -334,6 +334,24 @@ for(const kind of ['army','star']){
   await call(1,'reply',votes[0],409)
  })
 }
+test('围棋 · 数子期间认输，终局分析与保存的胜负一致',async t=>{
+ const {start,act,read,call}=await table(t,'go')
+ await start()
+ for(const [p,move] of [[0,{to:37}],[1,{to:44}],[0,{op:'pass'}],[1,{op:'pass'}]])await act(p,'move',{move})
+ assert.equal((await read(0)).s.scoring,true)
+ await act(1,'mark',{to:37})
+ await act(0,'resign')
+ const {game}=await read(1)
+ const {game:g}=await call(1,'review',{game})
+ assert.deepEqual(g.result,{winner:1,reason:'认输'})
+ const ply=g.moves.length
+ for(const opts of [{},{mode:'deep'},{cacheOnly:true}]){
+  const {values}=await call(1,'analysis',{game,ply,...opts})
+  assert.deepEqual(values[ply].result,g.result)
+  assert.deepEqual(values[ply].pv,[])
+ }
+})
+
 test('围棋 · 双方同时确认可直接结算，改过死子或继续下棋后必须重投',async t=>{
  const {read,act,call,start}=await table(t,'go')
  await start()
